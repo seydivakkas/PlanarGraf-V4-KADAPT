@@ -23,6 +23,7 @@ def _local_exchange(g, start_graph, deadline, iterations, seed):
             if not choices: continue
             candidate.remove_edge(*rng.choice(choices))
         for f in missing:
+            if time.monotonic()>=deadline: break
             if not candidate.has_edge(*f):
                 candidate.add_edge(*f)
                 if not nx.check_planarity(candidate)[0]: candidate.remove_edge(*f)
@@ -132,16 +133,23 @@ def run_custom_hybrid(g, start, budget, iterations, cfg, reuse_default=True):
     return h,status,best_bound,total_rounds,research
 
 def solve(data):
+    if not isinstance(data,dict) or not isinstance(data.get('nodes'),list) or not isinstance(data.get('edges'),list):
+        raise ValueError('nodes ve edges dizileri gerekli.')
+    weights=data.get('weights',[80,60,50,70,75])
+    if not isinstance(weights,list) or len(weights)!=5 or any(not isinstance(v,(int,float)) or isinstance(v,bool) or not math.isfinite(v) for v in weights):
+        raise ValueError('Beş sonlu sayısal çizim ağırlığı gerekli.')
+    weights=[max(0,min(100,float(v))) for v in weights]
     g=graf_olustur(data['nodes'], data['edges'])
     if len(g)>60 or g.number_of_edges()>200: raise ValueError('Bu sürüm en çok 60 düğüm ve 200 kenar kabul eder.')
-    mode=data.get('mode','greedy'); start=time.monotonic(); budget=max(1,min(120,int(data.get('budget',10))))
+    mode=data.get('mode','greedy')
+    if mode not in ('greedy','local','exact','hybrid','ldt','delta','delta_ilp','kadapt','custom_hybrid'): raise ValueError('Bilinmeyen çözüm motoru')
+    start=time.monotonic(); budget=max(1,min(120,int(data.get('budget',10))))
     if mode in ('kadapt','custom_hybrid'):
         planar=nx.check_planarity(g)[0]
         r={'nodes':sorted(g),'edges':sorted(kenar(*e) for e in g.edges),'direct':dogrudan_yapilar(g) if not planar else {'K5':None,'K3,3':None},'planar_initial':planar,'removed':[]}
     else: r=analiz(g)
     initial=nx.Graph(); initial.add_nodes_from(g); initial.add_edges_from(r.get('final_edges',[])); h=initial.copy(); status='Geçerli sezgisel çözüm'; bound=None; rounds=0
     rng=random.Random(42); research={}; drawing={}
-    if mode not in ('greedy','local','exact','hybrid','ldt','delta','delta_ilp','kadapt','custom_hybrid'): raise ValueError('Bilinmeyen çözüm motoru')
     if mode=='custom_hybrid':
         h,status,bound,rounds,research=run_custom_hybrid(g,start,budget,max(0,min(1000,int(data.get('iterations',100)))),data.get('custom_hybrid'),reuse_default=bool(data.get('reuse',True)))
     if mode=='kadapt':
@@ -168,6 +176,7 @@ def solve(data):
                 if not choices: continue
                 candidate.remove_edge(*rng.choice(choices))
             for f in missing:
+                if time.monotonic()-start>=budget: break
                 if not candidate.has_edge(*f):
                     candidate.add_edge(*f)
                     if not nx.check_planarity(candidate)[0]: candidate.remove_edge(*f)
@@ -207,7 +216,7 @@ def solve(data):
     # Any remaining extra edges are explicitly reported (normally none for maximal solutions).
     for e in sorted(set(kenar(*e) for e in work.edges)-final):
         steps.append({'tur':'Optimizasyon','cekirdek':[],'yollar':[],'sertifika':[],'onceki_kenarlar':sorted(kenar(*x) for x in work.edges),'kaldirilan':e}); work.remove_edge(*e)
-    pos=duzlem_konum(h); weights=data.get('weights',[80,60,50,70,75]); weights=[max(0,min(100,float(v))) for v in weights]
+    pos=duzlem_konum(h)
     def score(p):
         if not p: return 0.
         lens=[math.dist(p[u],p[v]) for u,v in h.edges]; avg=sum(lens)/max(1,len(lens)); distances=[math.dist(p[u],p[v]) for u,v in itertools.combinations(p,2)]
@@ -242,9 +251,11 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path=='/favicon.ico': self.send(b'','image/x-icon',204)
         else: self.send(b'Not found','text/plain',404)
     def do_POST(self):
+        if self.path!='/api/solve':
+            self.send(b'Not found','text/plain',404); return
         try:
             n=int(self.headers.get('Content-Length','0'))
-            if n>1000000: raise ValueError('Girdi çok büyük')
+            if not 0<n<=1000000: raise ValueError('Geçersiz girdi boyutu')
             d=json.loads(self.rfile.read(n)); result=solve(d)
             self.send(json.dumps(result,ensure_ascii=False).encode(),'application/json; charset=utf-8')
         except Exception as e: self.send(json.dumps({'error':str(e)},ensure_ascii=False).encode(),'application/json; charset=utf-8',400)

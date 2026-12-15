@@ -30,4 +30,26 @@ class ArastirmaTest(unittest.TestCase):
             g=nx.relabel_nodes(g,str)
             for f in [ldt,delta]:
                 h,meta=f(g,time.monotonic()+1,10); self.assertEqual(set(h),set(g)); self.assertTrue(nx.check_planarity(h)[0]); self.assertTrue(all(g.has_edge(*e) for e in h.edges))
+    def test_expired_budget(self):
+        from unittest.mock import patch
+        g=nx.relabel_nodes(nx.gnp_random_graph(60,0.2,seed=42),str)
+        for f in (ldt,delta):
+            with self.subTest(engine=f.__name__):
+                with patch('arastirma.nx.check_planarity', wraps=nx.check_planarity) as check:
+                    h,meta=f(g,time.monotonic()-1,100)
+                    self.assertEqual(check.call_count,1) # final safety validation only
+                    self.assertEqual(meta['planarity_calls'],check.call_count)
+                self.assertEqual(set(g),set(h))
+                self.assertEqual(nx.number_connected_components(g),nx.number_connected_components(h))
+                self.assertTrue(nx.check_planarity(h)[0])
+                self.assertTrue(meta['budget_exceeded'])
+    def test_planarity_counter_includes_completion(self):
+        from unittest.mock import patch
+        g=ornek('K6')
+        for f in (ldt,delta):
+            with self.subTest(engine=f.__name__):
+                with patch('arastirma.nx.check_planarity', wraps=nx.check_planarity) as check:
+                    h,meta=f(g,time.monotonic()+2,1)
+                    self.assertEqual(meta['planarity_calls'],check.call_count)
+                self.assertTrue(nx.check_planarity(h)[0])
 if __name__=='__main__': unittest.main()

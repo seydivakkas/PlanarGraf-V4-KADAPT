@@ -8,8 +8,12 @@ def graf_olustur(nodes,edges):
     g=nx.Graph()
     for v in nodes:
         if not isinstance(v,str) or not v or any(c.isspace() or c in ',#' for c in v): raise ValueError('Düğüm adı boşluk, virgül veya # içeremez.')
+        if v in g: raise ValueError(f'Tekrarlı düğüm: {v}')
         g.add_node(v)
-    for u,v in edges:
+    for edge in edges:
+        if not isinstance(edge,(list,tuple)) or len(edge)!=2 or not all(isinstance(v,str) for v in edge):
+            raise ValueError('Kenar iki düğüm adından oluşmalıdır.')
+        u,v=edge
         if u==v or u not in g or v not in g or g.has_edge(u,v): raise ValueError(f'Geçersiz veya tekrarlı kenar: {u} {v}')
         g.add_edge(u,v)
     return g
