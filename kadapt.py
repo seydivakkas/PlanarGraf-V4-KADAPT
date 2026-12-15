@@ -5,7 +5,7 @@ import math, random, time, threading
 from collections import OrderedDict, Counter
 import networkx as nx
 from algoritma import kenar
-from arastirma import ldt
+from arastirma import ldt, delta
 
 _CACHE=OrderedDict(); _LOCK=threading.Lock(); _MAX_CACHE=128
 
@@ -16,9 +16,70 @@ def graph(v,e):
 def clear_cache():
     with _LOCK: _CACHE.clear()
 
+def greedy_seed(b, fallback, deadline, check):
+    """Budgeted version of the reference Kuratowski deletion/restoration policy.
+    If interrupted before finding a planar graph, retain the feasible fallback.
+    """
+    work=graph(b,es(b)); removed=[]
+    while time.monotonic()<deadline:
+        ok,w=check(es(work),True)
+        if ok:
+            for e in reversed(removed):
+                if time.monotonic()>=deadline: break
+                work.add_edge(*e)
+                if not check(es(work))[0]: work.remove_edge(*e)
+            return set(es(work))
+        choices=sorted(w,key=lambda e:(-work.degree(e[0])-work.degree(e[1]),e))
+        if not choices: break
+        chosen=choices[0]
+        for e in choices:
+            if time.monotonic()>=deadline: break
+            work.remove_edge(*e)
+            ok,_=check(es(work))
+            work.add_edge(*e)
+            if ok: chosen=e; break
+        work.remove_edge(*chosen); removed.append(chosen)
+    return set(fallback)
+
+
+def baseline_portfolio(b, incumbent, deadline, iterations, rng, check, bound, stats, disabled=()):
+    """Keep the best validated candidate. All search time is inside the caller's soft budget.
+    Reference methods are run on this block, not independent full-graph runs.
+    """
+    E=set(es(b)); best=set(incumbent); records=[]
+    names=[n for n in ('greedy','ldt','delta','multistart') if n not in disabled]
+    for i,name in enumerate(names):
+        t=time.monotonic()
+        if t>=deadline or len(best)>=bound(): break
+        until=t+(deadline-t)/(len(names)-i)
+        if name=='greedy':
+            candidate=greedy_seed(b,best,until,check)
+        elif name in ('ldt','delta'):
+            if name=='ldt': h,meta=ldt(b,until,max(1,min(iterations,30)))
+            else: h,meta=delta(b,until,max(1,min(iterations,60)),seed=rng.randrange(2**32))
+            stats['planarity_calls']+=meta['planarity_calls']
+            stats['baseline_planarity_calls']+=meta['planarity_calls']
+            candidate=set(es(h)) if set(h)==set(b) else None
+        else:
+            candidate=set(best)
+            for _ in range(3):
+                if time.monotonic()>=until: break
+                order=sorted(E); rng.shuffle(order); trial=set()
+                for e in order:
+                    if time.monotonic()>=until: break
+                    if check(trial|{e})[0]: trial.add(e)
+                if len(trial)>len(candidate): candidate=trial
+        valid=candidate is not None and candidate<=E and check(candidate)[0]
+        improved=bool(valid and len(candidate)>len(best))
+        if improved: best=set(candidate)
+        records.append({'name':name,'valid':bool(valid),'kept':len(candidate) if valid else None,
+                        'improved':improved,'incumbent_kept':len(best),'seconds':round(time.monotonic()-t,5)})
+    return best,records
+
+
 def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=True, disabled=(), warm_edges=None):
     if strategy not in ('fast','balanced','exact'): raise ValueError('Geçersiz K-ADAPT stratejisi')
-    rng=random.Random(seed); start=time.monotonic(); stats=Counter(); ops={}; trace=[]; reports=[]; all_kept=set(); total_bound=0
+    rng=random.Random(seed); start=time.monotonic(); stats=Counter(); ops={}; trace=[]; reports=[]; all_kept=set(); total_bound=0; baseline_total=0
     disabled=set(disabled)
     warm_set=frozenset(kenar(*e) for e in warm_edges) if warm_edges else frozenset()
     blocks=[graph({v for e in b for v in e}, {kenar(*e) for e in b}) for b in nx.biconnected_component_edges(g)]
@@ -118,8 +179,14 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
                 if len(cand)>len(F) and check(cand)[0]: F=cand; stats['warm_starts']+=1
         # Do not extract a costly counterexample when the search budget is exhausted.
         ok,w=check(E,time.monotonic()<end)
+        baseline_records=[]
         if ok: F=set(E); upper=len(E)
-        elif len(F)<bound() and time.monotonic()<end:
+        elif 'baselines' not in disabled and len(F)<bound() and time.monotonic()<end:
+            now=time.monotonic()
+            # Reserve the remaining 55% for the shared adaptive search.
+            F,baseline_records=baseline_portfolio(b,F,now+max(0,end-now)*.45,iterations,rng,check,bound,stats,disabled)
+        baseline_kept=len(F); baseline_total+=baseline_kept
+        if not ok and len(F)<bound() and time.monotonic()<end:
             # Conflict-guided deletion then batch completion; every saved witness is an original subgraph.
             cand=set(E)
             while time.monotonic()<end:
@@ -161,7 +228,7 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
         best=batch(best,sorted(E-best)); ub=bound()
         if len(best)>ub: raise RuntimeError('Tutarsız üst sınır')
         all_kept.update(best); total_bound+=ub
-        reports.append({'block':bi+1,'nodes':len(V),'edges':len(E),'kept':len(best),'upper':ub,'certificates':len(pool),'cache_hit':bool(cached),'heatmap':[[list(e),c] for e,c in heat.most_common(12)]})
+        reports.append({'block':bi+1,'nodes':len(V),'edges':len(E),'kept':len(best),'upper':ub,'certificates':len(pool),'cache_hit':bool(cached),'baseline_kept':baseline_kept,'baseline_candidates':baseline_records,'heatmap':[[list(e),c] for e,c in heat.most_common(12)]})
         if reuse and 'incremental' not in disabled:
             with _LOCK:
                 _CACHE[key]=(frozenset(best),ub,frozenset(pool)); _CACHE.move_to_end(key)
@@ -169,4 +236,4 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
     h=graph(g,all_kept)
     stats['planarity_calls']+=1
     if not nx.check_planarity(h)[0]: raise RuntimeError('Blok birleşimi geçersiz')
-    return h,{'algorithm':'K-ADAPT V4','strategy':strategy,'seed':seed,'upper_bound':total_bound,'lower_bound':len(all_kept),'optimal':len(all_kept)==total_bound,'gap_edges':total_bound-len(all_kept),'blocks':reports,'operators':ops,'trace':trace,'counters':dict(stats),'optimization_seconds':round(time.monotonic()-start,5),'budget_exceeded':time.monotonic()>deadline,'note':'Soft deadline; final trace and drawing are separate. Global bound is sum of valid block bounds.'}
+    return h,{'algorithm':'K-ADAPT V4','strategy':strategy,'seed':seed,'upper_bound':total_bound,'lower_bound':len(all_kept),'baseline_lower_bound':baseline_total,'baseline_gain':len(all_kept)-baseline_total,'optimal':len(all_kept)==total_bound,'gap_edges':total_bound-len(all_kept),'blocks':reports,'operators':ops,'trace':trace,'counters':dict(stats),'optimization_seconds':round(time.monotonic()-start,5),'budget_exceeded':time.monotonic()>deadline,'note':'Soft deadline; final trace and drawing are separate. Global bound is sum of valid block bounds.'}
