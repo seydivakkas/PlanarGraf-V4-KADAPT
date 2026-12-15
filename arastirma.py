@@ -12,14 +12,14 @@ def tamamla(g,h,deadline=None,check=nx.check_planarity):
             if not check(h)[0]: h.remove_edge(*e)
     return h
 
-def ldt(g, deadline, limit):
+def ldt(g, deadline, limit, planarity_check=None):
     """ESA 2024 §4 LDT Phase I/II, deterministic forest construction."""
     h=nx.Graph(); h.add_nodes_from(g); rounds=0; checks=0
     planarity_calls=0
     def check(graph):
         nonlocal planarity_calls
         planarity_calls+=1
-        return nx.check_planarity(graph)
+        return (planarity_check or nx.check_planarity)(graph)
     triangles=[]; diamonds=[]
     for a,b in sorted(kenar(*e) for e in g.edges):
         if time.monotonic()>=deadline: break
@@ -68,9 +68,9 @@ def ldt(g, deadline, limit):
     raw=h.number_of_edges(); tamamla(g,h,deadline,check)
     # Mandatory final validation is outside the soft search deadline.
     if not check(h)[0]: raise RuntimeError('LDT geçersiz graf üretti')
-    return h, {'algorithm':'LDT+ (ESA 2024)','iterations':rounds,'candidate_checks':checks,'planarity_calls':planarity_calls,'raw_edges':raw,'converged':exhausted,'budget_exceeded':time.monotonic()>deadline,'note':'LDT Phase I/II + budget-aware maximality; final validation is mandatory.'}
+    return h, {'algorithm':'LDT+ (ESA 2024)','iterations':rounds,'candidate_checks':checks,'planarity_calls':planarity_calls,'planarity_count_kind':'oracle_requests' if planarity_check is not None else 'networkx_calls','raw_edges':raw,'converged':exhausted,'budget_exceeded':time.monotonic()>deadline,'note':'LDT Phase I/II + budget-aware maximality; final validation is mandatory.'}
 
-def delta(g,deadline,limit,seed=42):
+def delta(g,deadline,limit,seed=42,planarity_check=None):
     """MPS specialization of ΔSearch §3: monotone additions, split failed groups.
     Starts empty (equivalent to deleting all edges from a nonplanar input).
     Priority inherited from parent reward; multi-start deterministic shuffled orders.
@@ -80,7 +80,7 @@ def delta(g,deadline,limit,seed=42):
     def check(graph):
         nonlocal planarity_calls
         planarity_calls+=1
-        return nx.check_planarity(graph)
+        return (planarity_check or nx.check_planarity)(graph)
     while tests<limit and time.monotonic()<deadline:
         h=nx.Graph(); h.add_nodes_from(g); order=es.copy()
         if starts: rng.shuffle(order)
@@ -99,7 +99,7 @@ def delta(g,deadline,limit,seed=42):
         if not es or best.number_of_edges()==len(es): break
     raw=best.number_of_edges(); tamamla(g,best,deadline,check)
     if not check(best)[0]: raise RuntimeError('Delta geçersiz graf üretti')
-    return best, {'algorithm':'ΔSearch MPS (2026)','iterations':tests,'planarity_calls':planarity_calls,'starts':starts,'raw_edges':raw,'trace':trace,'budget_exceeded':time.monotonic()>deadline,'note':'Independent monotone specialization with budget-aware completion; final validation is mandatory.'}
+    return best, {'algorithm':'ΔSearch MPS (2026)','iterations':tests,'planarity_calls':planarity_calls,'planarity_count_kind':'oracle_requests' if planarity_check is not None else 'networkx_calls','starts':starts,'raw_edges':raw,'trace':trace,'budget_exceeded':time.monotonic()>deadline,'note':'Independent monotone specialization with budget-aware completion; final validation is mandatory.'}
 
 def balancers(g, initial, weights, method, deadline, iterations):
     """Pupyrev-inspired softmax barycentric weights; finite-difference L-BFGS-B.
