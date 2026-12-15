@@ -7,6 +7,8 @@ if str(ROOT) not in sys.path:
 import unittest,time,itertools,math
 import networkx as nx
 from kadapt import optimize,clear_cache,es,baseline_portfolio,graph
+from engel_hipergrafi import ConflictHypergraph
+from arastirma import ldt,delta
 from algoritma import ornek,ORNEKLER,geometrik_kontrol,duzlem_konum
 from sunucu import solve
 
@@ -112,4 +114,62 @@ class KAdaptTest(unittest.TestCase):
             if nx.check_planarity(g)[0]:
                 self.assertEqual(len(h.edges),len(g.edges))
                 self.assertTrue(all(not b['baseline_candidates'] for b in r['blocks']))
+    def test_conflict_index_and_overlap(self):
+        g=ornek('K6')
+        pool=ConflictHypergraph(es(g))
+        a=es(g.subgraph(['1','2','3','4','5']))
+        b=es(g.subgraph(['2','3','4','5','6']))
+        self.assertTrue(pool.add(a,'delta'))
+        self.assertTrue(pool.add(b,'ldt'))
+        self.assertFalse(pool.add(a,'cache'))
+        self.assertEqual(len(pool),2)
+        self.assertEqual(set(pool.related(a&b)),{a,b})
+        self.assertEqual(pool.contained(a),a)
+        self.assertIsNone(pool.contained(a-{next(iter(a))}))
+        self.assertEqual(pool.heat()[next(iter(a&b))],2)
+        self.assertEqual(len(pool.packing()),1)
+        summary=pool.summary()
+        self.assertEqual(summary['types'],{'K5':2})
+        self.assertEqual(summary['certificates'][0]['overlap_count'],1)
+        self.assertEqual(summary['certificates'][0]['overlaps'][0]['shared_edges'],6)
+        self.assertEqual(summary['sources'],{'delta':1,'cache':1,'ldt':1})
+        with self.assertRaises(ValueError): pool.add([('1','2')])
+        with self.assertRaises(ValueError): pool.add([('x','y')])
+    def test_conflict_disjoint_packing(self):
+        g=ornek('K5 + K3,3')
+        pool=ConflictHypergraph(es(g))
+        for comp in nx.connected_components(g):
+            pool.add(es(g.subgraph(comp)),'test')
+        self.assertEqual(len(pool.packing()),2)
+        self.assertEqual(pool.summary()['types'],{'K5':1,'K3,3':1})
+        self.assertTrue(pool.summary(limit=1)['truncated'])
+    def test_research_shared_oracle(self):
+        g=ornek('K6')
+        pool=ConflictHypergraph(es(g))
+        requests=[]
+        def oracle(h):
+            requests.append(es(h))
+            ok,c=nx.check_planarity(h,counterexample=True)
+            if not ok: pool.add(es(c),'research')
+            return ok,c
+        for f in (delta,ldt):
+            before=len(requests)
+            h,meta=f(g,time.monotonic()+2,20,planarity_check=oracle)
+            self.assertEqual(meta['planarity_calls'],len(requests)-before)
+            self.assertEqual(meta['planarity_count_kind'],'oracle_requests')
+            self.assertTrue(nx.check_planarity(h)[0])
+        self.assertGreater(len(pool),0)
+    def test_conflict_summary_integration(self):
+        clear_cache()
+        g=ornek('K5 + K3,3')
+        for _ in range(2):
+            h,r=optimize(g,time.monotonic()+2,20,reuse=True)
+            self.verify(g,h,r)
+            for b in r['blocks']:
+                s=b['conflict_hypergraph']
+                self.assertEqual(s['certificate_count'],b['certificates'])
+                self.assertGreaterEqual(s['packing_lower_bound'],1)
+                self.assertLessEqual(b['upper'],b['edges']-s['packing_lower_bound'])
+                for cert in s['certificates']:
+                    self.assertFalse(nx.check_planarity(nx.Graph(cert['edges']))[0])
 if __name__=='__main__': unittest.main(verbosity=2)

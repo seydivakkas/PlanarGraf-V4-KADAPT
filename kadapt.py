@@ -6,6 +6,7 @@ from collections import OrderedDict, Counter
 import networkx as nx
 from algoritma import kenar
 from arastirma import ldt, delta
+from engel_hipergrafi import ConflictHypergraph
 
 _CACHE=OrderedDict(); _LOCK=threading.Lock(); _MAX_CACHE=128
 
@@ -42,7 +43,7 @@ def greedy_seed(b, fallback, deadline, check):
     return set(fallback)
 
 
-def baseline_portfolio(b, incumbent, deadline, iterations, rng, check, bound, stats, disabled=()):
+def baseline_portfolio(b, incumbent, deadline, iterations, rng, check, bound, stats, disabled=(), research_oracle=None):
     """Keep the best validated candidate. All search time is inside the caller's soft budget.
     Reference methods are run on this block, not independent full-graph runs.
     """
@@ -55,10 +56,13 @@ def baseline_portfolio(b, incumbent, deadline, iterations, rng, check, bound, st
         if name=='greedy':
             candidate=greedy_seed(b,best,until,check)
         elif name in ('ldt','delta'):
-            if name=='ldt': h,meta=ldt(b,until,max(1,min(iterations,30)))
-            else: h,meta=delta(b,until,max(1,min(iterations,60)),seed=rng.randrange(2**32))
-            stats['planarity_calls']+=meta['planarity_calls']
-            stats['baseline_planarity_calls']+=meta['planarity_calls']
+            before=stats['planarity_calls']
+            oracle=(lambda h: research_oracle(h,name,until)) if research_oracle is not None else None
+            if name=='ldt': h,meta=ldt(b,until,max(1,min(iterations,30)),planarity_check=oracle)
+            else: h,meta=delta(b,until,max(1,min(iterations,60)),seed=rng.randrange(2**32),planarity_check=oracle)
+            if oracle is None: stats['planarity_calls']+=meta['planarity_calls']
+            else: stats['baseline_oracle_requests']+=meta['planarity_calls']
+            stats['baseline_planarity_calls']+=stats['planarity_calls']-before
             candidate=set(es(h)) if set(h)==set(b) else None
         else:
             candidate=set(best)
@@ -85,32 +89,31 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
     blocks=[graph({v for e in b for v in e}, {kenar(*e) for e in b}) for b in nx.biconnected_component_edges(g)]
     blocks.sort(key=lambda b:(-b.number_of_edges(), sorted(b)))
     for bi,b in enumerate(blocks):
-        V=set(b); E=es(b); key=(tuple(sorted(V)),tuple(sorted(E))); pool=set(); checkcache={}; heat=Counter(); blockstart=time.monotonic(); end=blockstart+max(0,deadline-blockstart)/(len(blocks)-bi)
+        V=set(b); E=es(b); key=(tuple(sorted(V)),tuple(sorted(E))); conflicts=ConflictHypergraph(E); checkcache={}; blockstart=time.monotonic(); end=blockstart+max(0,deadline-blockstart)/(len(blocks)-bi)
         upper=min(len(E),max(0,3*len(V)-6)) if len(V)>=3 else len(E)
         if len(V)>=3 and nx.is_bipartite(b): upper=min(upper,2*len(V)-4)
-        def remember(w):
-            w=frozenset(w)
-            if w and w not in pool:
-                pool.add(w); heat.update(w); stats['certificates']+=1
-        def check(F, witness=False):
+        active_source='initial'
+        def remember(w,source):
+            if w and conflicts.add(w,source): stats['certificates']+=1
+        def check(F, witness=False, source=None):
             F=frozenset(F)
+            source=source or active_source
             if 'memory' not in disabled:
-                for w in pool:
-                    if w<=F: stats['certificate_hits']+=1; return False,w
+                w=conflicts.contained(F)
+                if w is not None:
+                    stats['certificate_hits']+=1
+                    return False,w
             if 'cache' not in disabled and F in checkcache:
                 ok,w=checkcache[F]
                 if ok or not witness or w: stats['planarity_cache_hits']+=1; return ok,w
             stats['planarity_calls']+=1
             ok,c=nx.check_planarity(graph(V,F),counterexample=witness)
             w=es(c) if not ok and witness else frozenset()
-            if w: remember(w)
+            if w: remember(w,source)
             if len(checkcache)<4000: checkcache[F]=(ok,w)
             return ok,w
         def bound():
-            used=set(); count=0
-            for w in sorted(pool,key=lambda w:(len(w),sorted(w))):
-                if not used.intersection(w): used.update(w); count+=1
-            return min(upper,len(E)-count)
+            return min(upper,len(E)-len(conflicts.packing()))
         def batch(F, order):
             F=set(F); queue=[list(order)]
             while queue and time.monotonic()<end:
@@ -131,8 +134,8 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
             if local:
                 missing=list(sorted(E-F)); rng.shuffle(missing); missing=missing[:6]
                 region=set(missing)
-                for w in pool:
-                    if w.intersection(missing): region.update(w)
+                for w in conflicts.related(missing):
+                    region.update(w)
                 region.update(e for e in E if any(v in e for f in missing for v in f))
                 if len(region)>30: region=set(missing)|set(rng.sample(sorted(region-set(missing)),30-len(missing)))
             lo=np.zeros(n); hi=np.ones(n)
@@ -140,7 +143,7 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
             until=min(end,time.monotonic()+max(.02,(end-time.monotonic())*(.8 if strategy=='exact' else .35)))
             while time.monotonic()<until:
                 # Valid certificate cuts and Euler edge cap (also valid in a local subproblem).
-                ws=sorted(pool,key=lambda w:(len(w),sorted(w))); rows=np.zeros((len(ws)+1,n)); rows[0,:]=1
+                ws=conflicts.certificates(); rows=np.zeros((len(ws)+1,n)); rows[0,:]=1
                 caps=[upper]
                 for i,w in enumerate(ws,1):
                     for e in w: rows[i,idx[e]]=1
@@ -170,11 +173,11 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
                 f,u,ws=cached
                 if len(f)>=len(F): F=set(f)
                 upper=min(upper,u); stats['block_cache_hits']+=1
-                for w in ws: remember(w)
+                for w in ws: remember(w,'cache')
             elif warm:
                 f,_,ws=warm
                 for w in ws:
-                    if w<=E: remember(w)
+                    if w<=E: remember(w,'cache')
                 cand=set(f)&E
                 if len(cand)>len(F) and check(cand)[0]: F=cand; stats['warm_starts']+=1
         # Do not extract a costly counterexample when the search budget is exhausted.
@@ -184,7 +187,11 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
         elif 'baselines' not in disabled and len(F)<bound() and time.monotonic()<end:
             now=time.monotonic()
             # Reserve the remaining 55% for the shared adaptive search.
-            F,baseline_records=baseline_portfolio(b,F,now+max(0,end-now)*.45,iterations,rng,check,bound,stats,disabled)
+            active_source='baseline'
+            def research_oracle(h,name,until):
+                return check(es(h),time.monotonic()<until,source='baseline_'+name)
+            F,baseline_records=baseline_portfolio(b,F,now+max(0,end-now)*.45,iterations,rng,check,bound,stats,disabled,research_oracle)
+            active_source='initial'
         baseline_kept=len(F); baseline_total+=baseline_kept
         if not ok and len(F)<bound() and time.monotonic()<end:
             # Conflict-guided deletion then batch completion; every saved witness is an original subgraph.
@@ -194,14 +201,15 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
                 if ok:
                     if len(cand)>len(F): F=cand
                     break
-                e=max(w,key=lambda e:(heat[e],b.degree(e[0])+b.degree(e[1]),e)); cand.remove(e)
-            F=batch(F,sorted(E-F,key=lambda e:(heat[e],e)))
+                heat=conflicts.heat(); e=max(w,key=lambda e:(heat[e],b.degree(e[0])+b.degree(e[1]),e)); cand.remove(e)
+            heat=conflicts.heat(); F=batch(F,sorted(E-F,key=lambda e:(heat[e],e)))
         best=set(F); current=set(F); names=['batch','exchange','destroy_repair','ldt','local_ilp','global_ilp']; names=[n for n in names if n not in disabled and (strategy!='fast' or 'ilp' not in n)]
         localstats={n:[0,0.] for n in names}
         for i in range(max(0,iterations)):
             if not names or time.monotonic()>=end or len(best)>=bound(): break
             if strategy=='exact' and 'global_ilp' in names and i==0: name='global_ilp'
             else: name=max(names,key=lambda n:(float('inf') if localstats[n][0]==0 else localstats[n][1]/localstats[n][0]+math.sqrt(2*math.log(i+2)/localstats[n][0]),-names.index(n)))
+            active_source=name
             t=time.monotonic(); old=len(best); base=set(current); missing=sorted(E-base); rng.shuffle(missing)
             if name=='batch': cand=batch(base,missing)
             elif name=='exchange':
@@ -209,14 +217,18 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
                 if missing:
                     e=missing[0]; cand.add(e); ok,w=check(cand,True)
                     if not ok:
-                        cand.remove(max(w-{e},key=lambda x:(heat[x],x)))
+                        heat=conflicts.heat(); cand.remove(max(w-{e},key=lambda x:(heat[x],x)))
                         if not check(cand)[0]: cand=set(base)
                     cand=batch(cand,missing[1:]+sorted(E-cand))
             elif name=='destroy_repair':
                 cand=base-set(rng.sample(sorted(base),min(len(base),max(1,len(base)//8)))); cand=batch(cand,missing+sorted(E-cand))
             elif name=='ldt':
-                h,meta=ldt(b,min(end,time.monotonic()+max(.01,(end-time.monotonic())*.25)),min(20,iterations)); cand=set(es(h))
-                stats['planarity_calls']+=meta['planarity_calls']; stats['ldt_planarity_calls']+=meta['planarity_calls']
+                until=min(end,time.monotonic()+max(.01,(end-time.monotonic())*.25))
+                before=stats['planarity_calls']
+                h,meta=ldt(b,until,min(20,iterations),planarity_check=lambda h: check(es(h),time.monotonic()<until))
+                cand=set(es(h))
+                stats['ldt_oracle_requests']+=meta['planarity_calls']
+                stats['ldt_planarity_calls']+=stats['planarity_calls']-before
             else: cand=exact(base,name=='local_ilp')
             if not check(cand)[0]: stats['rejected_candidates']+=1; cand=base
             if len(cand)>=len(current) or (name=='destroy_repair' and len(cand)>=len(best)-2): current=set(cand)
@@ -225,13 +237,14 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
             rec=ops.setdefault(name,{'calls':0,'gain':0,'seconds':0.}); rec['calls']+=1; rec['gain']+=gain; rec['seconds']+=dt
             if len(trace)<300: trace.append({'block':bi+1,'operator':name,'kept':len(best),'upper':bound(),'gain':gain,'seconds':round(time.monotonic()-start,5)})
         # Keep a maximal feasible result when budget permits; no optimum claim without valid bound.
+        active_source='completion'
         best=batch(best,sorted(E-best)); ub=bound()
         if len(best)>ub: raise RuntimeError('Tutarsız üst sınır')
         all_kept.update(best); total_bound+=ub
-        reports.append({'block':bi+1,'nodes':len(V),'edges':len(E),'kept':len(best),'upper':ub,'certificates':len(pool),'cache_hit':bool(cached),'baseline_kept':baseline_kept,'baseline_candidates':baseline_records,'heatmap':[[list(e),c] for e,c in heat.most_common(12)]})
+        reports.append({'block':bi+1,'nodes':len(V),'edges':len(E),'kept':len(best),'upper':ub,'certificates':len(conflicts),'conflict_hypergraph':conflicts.summary(),'cache_hit':bool(cached),'baseline_kept':baseline_kept,'baseline_candidates':baseline_records,'heatmap':[[list(e),c] for e,c in conflicts.heat().most_common(12)]})
         if reuse and 'incremental' not in disabled:
             with _LOCK:
-                _CACHE[key]=(frozenset(best),ub,frozenset(pool)); _CACHE.move_to_end(key)
+                _CACHE[key]=(frozenset(best),ub,frozenset(conflicts.certificates())); _CACHE.move_to_end(key)
                 while len(_CACHE)>_MAX_CACHE: _CACHE.popitem(last=False)
     h=graph(g,all_kept)
     stats['planarity_calls']+=1

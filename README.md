@@ -191,3 +191,8 @@ Telif Hakkı (c) 2026 **Seydi Eryılmaz** ([@seydivakkas](https://github.com/sey
 ### R02 — Multi-Baseline Safe-Fallback
 
 K-ADAPT, düzlemsel olmayan her blokta kalan yumuşak arama bütçesinin en çok %45'ini başlangıç portföyüne ayırır. Kuratowski Greedy, LDT+, ΔSearch uyarlaması ve tohumlu çoklu başlangıç adayları sırayla denenir; optimumluk sınırına ulaşılırsa veya süre biterse kalan adaylar çalıştırılmaz. Her adayın düğüm/kenar geçerliliği ve planarlığı denetlenir, en iyi geçerli aday korunur. `research.baseline_lower_bound`, `baseline_gain` ve blok başına `baseline_candidates` alanları kararları açıklar. Bu güvence yalnızca gerçekten üretilmiş blok adayları içindir; eşit süreyle bağımsız tam-graf algoritmalarını geçme garantisi değildir. `disabled: ['baselines']` portföyü ablation için kapatır. Özel hibrit motorunun sonraki iyileştirme/ILP aşamalarında portföy yeniden çalıştırılmaz.
+
+
+### R03 — Kuratowski Conflict Hypergraph
+
+`engel_hipergrafi.py` her çift bağlantılı blok için özgün kenarları hipergraf düğümü, doğrulanmış K5/K3,3 alt bölüntülerini hiperkenar olarak tutar. Ters indeks; içerilen engel sorgusu, ortak kenar/örtüşme, kenar ısı haritası ve ayrık sertifika paketleme alt sınırını sağlar. LDT+ ve ΔSearch K-ADAPT içinde ortak oracle'a bağlanır; ILP aynı havuzun geçerli kesitlerini kullanır. Standalone araştırma modları değişmeden çalışır. Sayaçlar doğrudan NetworkX çağrılarını ve oracle isteklerini ayırır (NetworkX'in karşı örnek üretimi içindeki çağrılar ayrıca ölçülmez). `memory` ayarı eskisi gibi yalnızca sertifika ön elemesini kapatır; tam öğrenme ablation çalışması sonraki fazdır. API blok özeti en çok 20 sertifikayı gösterir, çözüm motorunun havuzu bundan etkilenmez. R04 hitting set optimizasyonu henüz dahil değildir.
