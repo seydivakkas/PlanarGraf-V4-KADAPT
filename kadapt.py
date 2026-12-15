@@ -8,6 +8,7 @@ from algoritma import kenar
 from arastirma import ldt, delta
 from engel_hipergrafi import ConflictHypergraph
 from hitting_set import repair_with_hitting_set
+from engel_delta import guided_delta
 
 _CACHE=OrderedDict(); _LOCK=threading.Lock(); _MAX_CACHE=128
 
@@ -93,7 +94,7 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
         V=set(b); E=es(b); key=(tuple(sorted(V)),tuple(sorted(E))); conflicts=ConflictHypergraph(E); checkcache={}; blockstart=time.monotonic(); end=blockstart+max(0,deadline-blockstart)/(len(blocks)-bi)
         upper=min(len(E),max(0,3*len(V)-6)) if len(V)>=3 else len(E)
         if len(V)>=3 and nx.is_bipartite(b): upper=min(upper,2*len(V)-4)
-        active_source='initial'; hitting_records=[]
+        active_source='initial'; hitting_records=[]; guided_records=[]
         def remember(w,source):
             if w and conflicts.add(w,source): stats['certificates']+=1
         def check(F, witness=False, source=None):
@@ -204,7 +205,7 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
                     break
                 heat=conflicts.heat(); e=max(w,key=lambda e:(heat[e],b.degree(e[0])+b.degree(e[1]),e)); cand.remove(e)
             heat=conflicts.heat(); F=batch(F,sorted(E-F,key=lambda e:(heat[e],e)))
-        best=set(F); current=set(F); names=['hitting_set','batch','exchange','destroy_repair','ldt','local_ilp','global_ilp']; names=[n for n in names if n not in disabled and (strategy!='fast' or 'ilp' not in n)]
+        best=set(F); current=set(F); names=['hitting_set','guided_delta','batch','exchange','destroy_repair','ldt','local_ilp','global_ilp']; names=[n for n in names if n not in disabled and (strategy!='fast' or 'ilp' not in n)]
         localstats={n:[0,0.] for n in names}
         for i in range(max(0,iterations)):
             if not names or time.monotonic()>=end or len(best)>=bound(): break
@@ -219,6 +220,16 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
                 stats['hitting_set_rounds']+=len(records)
                 stats['hitting_set_states']+=sum(r['states'] for r in records)
                 if len(hitting_records)<100: hitting_records.extend(records[:100-len(hitting_records)])
+            elif name=='guided_delta':
+                until=min(end,time.monotonic()+max(0,(end-time.monotonic())*.25))
+                before=stats['planarity_calls']
+                cand,meta=guided_delta(E,best,conflicts,until,check,rng,bound=bound)
+                meta['planarity_calls']=stats['planarity_calls']-before
+                stats['guided_delta_requests']+=meta['requests']
+                stats['guided_delta_planarity_calls']+=meta['planarity_calls']
+                stats['guided_delta_conflict_splits']+=meta['conflict_splits']
+                stats['guided_delta_restarts']+=meta['restarts']
+                if len(guided_records)<100: guided_records.append(meta)
             elif name=='batch': cand=batch(base,missing)
             elif name=='exchange':
                 cand=set(base)
@@ -249,7 +260,7 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
         best=batch(best,sorted(E-best)); ub=bound()
         if len(best)>ub: raise RuntimeError('Tutarsız üst sınır')
         all_kept.update(best); total_bound+=ub
-        reports.append({'block':bi+1,'nodes':len(V),'edges':len(E),'kept':len(best),'upper':ub,'certificates':len(conflicts),'conflict_hypergraph':conflicts.summary(),'hitting_set':hitting_records,'cache_hit':bool(cached),'baseline_kept':baseline_kept,'baseline_candidates':baseline_records,'heatmap':[[list(e),c] for e,c in conflicts.heat().most_common(12)]})
+        reports.append({'block':bi+1,'nodes':len(V),'edges':len(E),'kept':len(best),'upper':ub,'certificates':len(conflicts),'conflict_hypergraph':conflicts.summary(),'hitting_set':hitting_records,'guided_delta':guided_records,'cache_hit':bool(cached),'baseline_kept':baseline_kept,'baseline_candidates':baseline_records,'heatmap':[[list(e),c] for e,c in conflicts.heat().most_common(12)]})
         if reuse and 'incremental' not in disabled:
             with _LOCK:
                 _CACHE[key]=(frozenset(best),ub,frozenset(conflicts.certificates())); _CACHE.move_to_end(key)

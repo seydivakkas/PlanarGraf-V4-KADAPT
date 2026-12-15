@@ -8,7 +8,7 @@ from kadapt import optimize as kadapt_optimize
 ROOT=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent))
 
 CUSTOM_STAGE1=('kadapt_fast','greedy','ldt','delta','local')
-CUSTOM_REFINE_OPS=('memory','cache','incremental','batch','exchange','destroy_repair','ldt','local_ilp','hitting_set')
+CUSTOM_REFINE_OPS=('memory','cache','incremental','batch','exchange','destroy_repair','ldt','local_ilp','hitting_set','guided_delta')
 
 def _local_exchange(g, start_graph, deadline, iterations, seed):
     rng=random.Random(seed); h=start_graph.copy(); all_edges=sorted(kenar(*e) for e in g.edges); rounds=0
@@ -55,7 +55,7 @@ def run_custom_hybrid(g, start, budget, iterations, cfg, reuse_default=True):
             'blocks':[],'operators':{},'trace':[],'counters':{},
             'optimization_seconds':round(time.monotonic()-start,5),'budget_exceeded':False
         }
-    search_ops=[op for op in ('batch','exchange','destroy_repair','ldt','local_ilp','hitting_set') if op in refine_ops]
+    search_ops=[op for op in ('batch','exchange','destroy_repair','ldt','local_ilp','hitting_set','guided_delta') if op in refine_ops]
     run_stage2=len(search_ops)>0
     ilp_frac=(ilp_share/100.0) if use_global_ilp else 0.0
     non_ilp=max(0.1,1.0-ilp_frac)
@@ -102,7 +102,7 @@ def run_custom_hybrid(g, start, budget, iterations, cfg, reuse_default=True):
     # Stage 3: Optional Global Block ILP for optimality proof
     if use_global_ilp and time.monotonic()<d3 and (best_bound is None or h.number_of_edges()<best_bound):
         t3=time.monotonic(); prev=h.number_of_edges()
-        dis3=['batch','exchange','destroy_repair','ldt','local_ilp','baselines','hitting_set']+[op for op in ('memory','cache','incremental') if op not in refine_ops]
+        dis3=['batch','exchange','destroy_repair','ldt','local_ilp','baselines','hitting_set','guided_delta']+[op for op in ('memory','cache','incremental') if op not in refine_ops]
         h3,r3=kadapt_optimize(g,d3,max(1,min(10,iterations or 1)),strategy='exact',seed=seed,reuse=reuse,disabled=dis3,warm_edges=h.edges)
         if nx.check_planarity(h3)[0] and h3.number_of_edges()>=h.number_of_edges(): h=h3
         total_rounds+=sum(x['calls'] for x in r3['operators'].values()); merge_kadapt(r3)
