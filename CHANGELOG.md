@@ -1,5 +1,19 @@
 # Değişiklik Günlüğü (Changelog)
 
+## [4.1.0] — Dinamik Özel Hibrit Yöntemim
+### Eklenenler
+- **Dinamik `custom_hybrid` Motoru (`sunucu.py`, `kadapt.py`)**:
+  - `kadapt.optimize` fonksiyonuna bağımsız planarlık doğrulamalı `warm_edges` sıcak başlangıç desteği eklendi.
+  - 3 aşamalı kullanıcı tanımlı hibrit boru hattı eklendi: 1. Aşama başlangıç motoru (`delta`, `ldt`, `kadapt_fast`, `greedy`, `local`) → 2. Aşama seçilebilir iyileştirme operatörleri → 3. Aşama isteğe bağlı Global Blok ILP ve dinamik bütçe paylaşımı (`ilp_share`).
+  - Her aşamanın kenar kazancı, süresi ve üst sınırı raporlanır; sonuç monoton olarak korunur.
+- **✦ Hibrit Yöntemim Arayüzü (`index.html`)**:
+  - Sol menüye `✦ Hibrit yöntemim` sekmesi ve yöntem seçiciye `✦ Özel Hibrit Yöntemim · dinamik` seçeneği eklendi.
+  - Yöntem adlandırma, 3 hazır hibrit şablonu, bileşen onay kutuları, Sezgisel/ILP süre payı kaydırıcısı ve `localStorage` tabanlı kaydet/yükle/sil desteği eklendi.
+  - Karşılaştırma tablosu ve Markdown/JSON deney raporu kullanıcının kendi hibrit yöntemini ve aşama dökümünü içerecek şekilde genişletildi.
+- **Test ve CI**:
+  - `tests/test_kadapt.py` içine `test_custom_hybrid_stages_and_presets` eklendi.
+  - `.github/workflows/ci.yml` içine `PYTHONUTF8=1` (Windows UTF-8 düzeltmesi) ve `custom_hybrid` HTTP duman testi eklendi.
+
 ## [4.0.0] — PlanarGraf V4 (K-ADAPT)
 ### Eklenenler
 - **K-ADAPT V4 Motoru (`kadapt.py`)**:

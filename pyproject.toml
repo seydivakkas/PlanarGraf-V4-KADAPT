@@ -1,6 +1,6 @@
 [project]
 name = "planargraf-kadapt"
-version = "4.0.0"
+version = "4.1.0"
 description = "PlanarGraf V4 — K-ADAPT: Dinamik Graf Düzlemselleştirme ve Kuratowski Analiz Laboratuvarı"
 readme = "README.md"
 license = { file = "LICENSE" }

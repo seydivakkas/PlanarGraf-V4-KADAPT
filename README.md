@@ -26,7 +26,12 @@
   - **UCB tarzı adaptif operatör seçimi** (`batch`, `exchange`, `destroy_repair`, `ldt`, `local_ilp`, `global_ilp`).
   - **Artımlı yeniden optimizasyon**: 128 blok kapasiteli süreç içi önbellek ve değişen bloklar için bağımsız doğrulamalı sıcak başlangıç (warm start).
   - **Global Üst Sınır ve Optimumluk Kanıtı**: Euler sınırı ($3n-6$, iki parçalı blokta $2n-4$), kenar-ayrık Kuratowski paketleme sınırı ve global blok ILP dual sınırının birleşimi.
-- **Sekiz Gerçek Çözüm Motoru ve Soğuk Karşılaştırma**: Aynı grafı `K-ADAPT V4`, `Greedy`, `Yerel Kenar Değişimi`, `LDT+ (ESA 2024)`, `ΔSearch MPS (2026)`, `ΔSearch + ILP`, `Kuratowski + ILP` ve `Hibrit` motorlarında eşit süre bütçesiyle soğuk (cache kapalı) karşılaştırma.
+- **✦ Özel Hibrit Yöntemim (Dinamik Oluşturucu)**: Kullanıcının kendi çok aşamalı hibrit algoritmasını anlık olarak kurmasına olanak tanır:
+  - **1. Aşama (Başlangıç Motoru)**: `ΔSearch MPS`, `LDT+`, `K-ADAPT Hızlı`, `Greedy` veya `Yerel Kenar Değişimi` seçimi.
+  - **2. Aşama (Dinamik İyileştirme)**: Engel belleği, planarlık önbelleği, artımlı blok yeniden kullanımı, `Batch`, `Exchange`, `Yık/Onar (LNS)`, `LDT+` ve `Yerel ILP` bileşenlerini tek tek açıp kapatma.
+  - **3. Aşama (Kesinlik ve Bütçe Paylaşımı)**: İsteğe bağlı Global Blok ILP optimumluk kanıtı ve dinamik Sezgisel/ILP süre payı kaydırıcısı.
+  - **Şablonlar, Kayıt ve Karşılaştırma**: Hazır hibrit şablonları, tarayıcıda (`localStorage`) kendi adıyla kaydetme/yükleme, aşama bazlı kazanç dökümü ve diğer 8 standart motorla aynı tabloda soğuk karşılaştırma.
+- **Dokuz Gerçek Çözüm Motoru ve Soğuk Karşılaştırma**: Aynı grafı `K-ADAPT V4`, `✦ Özel Hibrit Yöntemim`, `Greedy`, `Yerel Kenar Değişimi`, `LDT+ (ESA 2024)`, `ΔSearch MPS (2026)`, `ΔSearch + ILP`, `Kuratowski + ILP` ve `Hibrit` motorlarında eşit süre bütçesiyle soğuk (cache kapalı) karşılaştırma.
 - **Çizim Optimizasyon Stüdyosu (`arastirma.py`)**: Chrobak–Payne başlangıç yerleşimi üzerine **Pupyrev (GD 2026)** esinli softmax barysentrik `AngleBalancer`, `EdgeBalancer`, `FaceBalancer` ve `Hibrit Balancer` uyarlamaları.
 - **Bağımsız Tam Sayı Geometrik Doğrulama**: Teslim edilen her çizim; düğüm çakışması, düğümün kenar üzerinde kalması ve iki kenarın kesişmesi açısından kesin tam sayı yönelim aritmetiğiyle doğrulanır (**0 kesişim garantisi**). Geçersiz aday çizimler reddedilir.
 

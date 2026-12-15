@@ -14,6 +14,8 @@ jobs:
   test:
     name: Test (${{ matrix.os }} · Python ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: "1"
     strategy:
       fail-fast: false
       matrix:
@@ -82,7 +84,37 @@ jobs:
                   assert data['geometry_verified'] is True
                   assert len(data['final_edges']) == 9
                   assert len(data['removed']) == 1
-                  print('HTTP smoke test PASS:', data['status'])
+                  print('HTTP smoke test (kadapt) PASS:', data['status'])
+
+              custom_payload = json.dumps({
+                  'nodes': ['1', '2', '3', '4', '5', '6'],
+                  'edges': [[str(i), str(j)] for i in range(1, 7) for j in range(i + 1, 7)],
+                  'mode': 'custom_hybrid',
+                  'budget': 3,
+                  'iterations': 20,
+                  'reuse': False,
+                  'custom_hybrid': {
+                      'name': 'CI Özel Hibrit',
+                      'stage1': 'delta',
+                      'refine_ops': ['memory', 'cache', 'batch', 'exchange'],
+                      'use_global_ilp': True,
+                      'ilp_share': 40
+                  }
+              }).encode('utf-8')
+              req2 = urllib.request.Request(
+                  'http://127.0.0.1:8765/api/solve',
+                  data=custom_payload,
+                  headers={'Content-Type': 'application/json'},
+                  method='POST'
+              )
+              with urllib.request.urlopen(req2, timeout=10) as r2:
+                  assert r2.status == 200
+                  d2 = json.loads(r2.read().decode('utf-8'))
+                  assert d2['crossings'] == 0
+                  assert d2['geometry_verified'] is True
+                  assert len(d2['final_edges']) == 12
+                  assert d2['research']['custom_name'] == 'CI Özel Hibrit'
+                  print('HTTP smoke test (custom_hybrid) PASS:', d2['status'])
           finally:
               proc.terminate()
               proc.wait(timeout=5)

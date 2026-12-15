@@ -49,4 +49,29 @@ class KAdaptTest(unittest.TestCase):
                 h,r=optimize(g,time.monotonic()+.35,12,reuse=False,disabled=disabled);self.verify(g,h,r); self.assertFalse(geometrik_kontrol(h,duzlem_konum(h)))
     def test_exhausted_budget(self):
         g=ornek('K6');h,r=optimize(g,time.monotonic()-1,0,reuse=False);self.verify(g,h,r)
+    def test_custom_hybrid_stages_and_presets(self):
+        for stage1 in ('kadapt_fast','greedy','ldt','delta','local'):
+            for name in ('K5','K3,3','K6','K5 + K3,3','Küp (planar)'):
+                g=ornek(name)
+                cfg={'name':f'Test-{stage1}','stage1':stage1,'refine_ops':['memory','cache','batch','exchange','destroy_repair','local_ilp'],'use_global_ilp':True,'ilp_share':40,'seed':42}
+                r=solve(dict(nodes=list(g),edges=list(g.edges),mode='custom_hybrid',budget=2,iterations=15,reuse=False,custom_hybrid=cfg))
+                h=nx.Graph(); h.add_nodes_from(g); h.add_edges_from(r['final_edges'])
+                self.assertEqual(set(g),set(h)); self.assertTrue(es(h)<=es(g)); self.assertTrue(nx.check_planarity(h)[0])
+                self.assertFalse(geometrik_kontrol(h,r['positions'])); self.assertEqual(r['crossings'],0)
+                self.assertEqual(len(r['removed'])+len(h.edges),len(g.edges))
+                self.assertEqual(r['research']['custom_name'],f'Test-{stage1}')
+                self.assertGreaterEqual(len(r['research']['stages']),1)
+                kept_seq=[s['kept'] for s in r['research']['stages']]
+                self.assertEqual(kept_seq,sorted(kept_seq))
+                if r['research']['optimal']:
+                    self.assertEqual(len(h.edges),r['research']['upper_bound'])
+        # Stage1-only without refinement or ILP
+        g=ornek('K6')
+        r=solve(dict(nodes=list(g),edges=list(g.edges),mode='custom_hybrid',budget=1,iterations=10,reuse=False,custom_hybrid={'name':'Hızlı Özel','stage1':'delta','refine_ops':[],'use_global_ilp':False}))
+        self.assertTrue(r['geometry_verified']); self.assertEqual(len(r['research']['stages']),1)
+        # Invalid config raises ValueError
+        with self.assertRaises(ValueError):
+            solve(dict(nodes=list(g),edges=list(g.edges),mode='custom_hybrid',custom_hybrid={'stage1':'unknown'}))
+        with self.assertRaises(ValueError):
+            solve(dict(nodes=list(g),edges=list(g.edges),mode='custom_hybrid',custom_hybrid={'stage1':'delta','refine_ops':['bogus']}))
 if __name__=='__main__': unittest.main(verbosity=2)

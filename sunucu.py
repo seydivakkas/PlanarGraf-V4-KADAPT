@@ -7,17 +7,143 @@ from arastirma import ldt, delta, balancers
 from kadapt import optimize as kadapt_optimize
 ROOT=Path(__file__).parent
 
+CUSTOM_STAGE1=('kadapt_fast','greedy','ldt','delta','local')
+CUSTOM_REFINE_OPS=('memory','cache','incremental','batch','exchange','destroy_repair','ldt','local_ilp')
+
+def _local_exchange(g, start_graph, deadline, iterations, seed):
+    rng=random.Random(seed); h=start_graph.copy(); all_edges=sorted(kenar(*e) for e in g.edges); rounds=0
+    for _ in range(min(1000,max(0,iterations))):
+        if time.monotonic()>=deadline: break
+        missing=[e for e in all_edges if not h.has_edge(*e)]
+        if not missing: break
+        e=rng.choice(missing); candidate=h.copy(); candidate.add_edge(*e)
+        ok,cert=nx.check_planarity(candidate,counterexample=True)
+        if not ok:
+            choices=[kenar(*x) for x in cert.edges if kenar(*x)!=e]
+            if not choices: continue
+            candidate.remove_edge(*rng.choice(choices))
+        for f in missing:
+            if not candidate.has_edge(*f):
+                candidate.add_edge(*f)
+                if not nx.check_planarity(candidate)[0]: candidate.remove_edge(*f)
+        rounds+=1
+        if candidate.number_of_edges()>h.number_of_edges(): h=candidate
+    return h,rounds
+
+def run_custom_hybrid(g, start, budget, iterations, cfg, reuse_default=True):
+    cfg=cfg if isinstance(cfg,dict) else {}
+    custom_name=str(cfg.get('name') or 'Özel Hibrit Yöntemim').strip()[:60] or 'Özel Hibrit Yöntemim'
+    stage1=cfg.get('stage1','delta')
+    if stage1 not in CUSTOM_STAGE1: raise ValueError(f'Geçersiz başlangıç motoru: {stage1}')
+    raw_ops=cfg.get('refine_ops',['memory','cache','incremental','batch','exchange','destroy_repair','local_ilp'])
+    if not isinstance(raw_ops,list) or any(op not in CUSTOM_REFINE_OPS for op in raw_ops):
+        raise ValueError('Geçersiz özel hibrit iyileştirme bileşeni')
+    refine_ops=list(dict.fromkeys(raw_ops))
+    use_global_ilp=bool(cfg.get('use_global_ilp',True))
+    ilp_share=max(0,min(90,int(cfg.get('ilp_share',40))))
+    seed=int(cfg.get('seed',42))
+    reuse=bool(cfg.get('reuse',reuse_default)) and ('incremental' in refine_ops)
+    m=g.number_of_edges()
+    if nx.check_planarity(g)[0]:
+        return g.copy(),'Optimum: tüm kenarlar korundu',m,0,{
+            'algorithm':'Özel Hibrit (Dinamik)',
+            'custom_name':custom_name,
+            'config':{'stage1':stage1,'refine_ops':refine_ops,'use_global_ilp':use_global_ilp,'ilp_share':ilp_share,'seed':seed,'reuse':reuse},
+            'stages':[{'stage':1,'name':'Başlangıç Kontrolü','kept':m,'gain':0,'seconds':0.0,'note':'Graf başlangıçta düzlemsel.'}],
+            'upper_bound':m,'lower_bound':m,'optimal':True,'gap_edges':0,
+            'blocks':[],'operators':{},'trace':[],'counters':{},
+            'optimization_seconds':round(time.monotonic()-start,5),'budget_exceeded':False
+        }
+    search_ops=[op for op in ('batch','exchange','destroy_repair','ldt','local_ilp') if op in refine_ops]
+    run_stage2=len(search_ops)>0
+    ilp_frac=(ilp_share/100.0) if use_global_ilp else 0.0
+    non_ilp=max(0.1,1.0-ilp_frac)
+    s1_frac=non_ilp*(0.45 if run_stage2 else 1.0)
+    s2_frac=non_ilp*(0.55 if run_stage2 else 0.0)
+    d1=start+budget*s1_frac; d2=start+budget*(s1_frac+s2_frac); d3=start+budget
+    stages=[]; blocks=[]; operators={}; trace=[]; counters={}; best_bound=None; total_rounds=0
+    def merge_kadapt(rk):
+        nonlocal blocks,best_bound
+        if rk.get('blocks'): blocks=rk['blocks']
+        if rk.get('upper_bound') is not None:
+            best_bound=rk['upper_bound'] if best_bound is None else min(best_bound,rk['upper_bound'])
+        for k,v in rk.get('operators',{}).items():
+            rec=operators.setdefault(k,{'calls':0,'gain':0,'seconds':0.0})
+            rec['calls']+=v['calls']; rec['gain']+=v['gain']; rec['seconds']+=v['seconds']
+        for k,v in rk.get('counters',{}).items(): counters[k]=counters.get(k,0)+v
+        if len(trace)<300: trace.extend(rk.get('trace',[])[:max(0,300-len(trace))])
+    # Stage 1: User-selected initial solver
+    t1=time.monotonic()
+    stage1_labels={'kadapt_fast':'K-ADAPT Hızlı','greedy':'Greedy (Kuratowski)','ldt':'LDT+ (ESA 2024)','delta':'ΔSearch MPS (2026)','local':'Yerel Kenar Değişimi'}
+    if stage1=='greedy':
+        r1=analiz(g); h=nx.Graph(); h.add_nodes_from(g); h.add_edges_from(r1['final_edges']); total_rounds+=len(r1['steps'])
+    elif stage1=='ldt':
+        h,r1=ldt(g,d1,max(1,iterations)); total_rounds+=r1['iterations']
+    elif stage1=='delta':
+        h,r1=delta(g,d1,max(1,iterations),seed=seed); total_rounds+=r1['iterations']
+    elif stage1=='local':
+        r0=analiz(g); h0=nx.Graph(); h0.add_nodes_from(g); h0.add_edges_from(r0['final_edges'])
+        h,lr= _local_exchange(g,h0,d1,iterations,seed); total_rounds+=lr
+    else:
+        dis1=[op for op in ('memory','cache','incremental') if op not in refine_ops]
+        h,r1=kadapt_optimize(g,d1,max(1,iterations),strategy='fast',seed=seed,reuse=reuse,disabled=dis1)
+        total_rounds+=sum(x['calls'] for x in r1['operators'].values()); merge_kadapt(r1)
+    if not nx.check_planarity(h)[0]: raise RuntimeError('Özel hibrit 1. aşama geçersiz graf üretti')
+    stages.append({'stage':1,'name':stage1_labels[stage1],'kept':h.number_of_edges(),'gain':h.number_of_edges(),'seconds':round(time.monotonic()-t1,4)})
+    # Stage 2: User-selected adaptive refinement operators (warm-started from Stage 1)
+    if run_stage2 and time.monotonic()<d2 and (best_bound is None or h.number_of_edges()<best_bound):
+        t2=time.monotonic(); prev=h.number_of_edges()
+        dis2=[op for op in CUSTOM_REFINE_OPS if op not in refine_ops]+['global_ilp']
+        h2,r2=kadapt_optimize(g,d2,max(1,iterations),strategy='balanced',seed=seed,reuse=reuse,disabled=dis2,warm_edges=h.edges)
+        if nx.check_planarity(h2)[0] and h2.number_of_edges()>=h.number_of_edges(): h=h2
+        total_rounds+=sum(x['calls'] for x in r2['operators'].values()); merge_kadapt(r2)
+        stages.append({'stage':2,'name':'Dinamik İyileştirme ('+', '.join(search_ops)+')','kept':h.number_of_edges(),'gain':h.number_of_edges()-prev,'seconds':round(time.monotonic()-t2,4),'upper_bound':best_bound})
+    # Stage 3: Optional Global Block ILP for optimality proof
+    if use_global_ilp and time.monotonic()<d3 and (best_bound is None or h.number_of_edges()<best_bound):
+        t3=time.monotonic(); prev=h.number_of_edges()
+        dis3=['batch','exchange','destroy_repair','ldt','local_ilp']+[op for op in ('memory','cache','incremental') if op not in refine_ops]
+        h3,r3=kadapt_optimize(g,d3,max(1,min(10,iterations or 1)),strategy='exact',seed=seed,reuse=reuse,disabled=dis3,warm_edges=h.edges)
+        if nx.check_planarity(h3)[0] and h3.number_of_edges()>=h.number_of_edges(): h=h3
+        total_rounds+=sum(x['calls'] for x in r3['operators'].values()); merge_kadapt(r3)
+        stages.append({'stage':3,'name':'Global Blok ILP (Kesinlik)','kept':h.number_of_edges(),'gain':h.number_of_edges()-prev,'seconds':round(time.monotonic()-t3,4),'upper_bound':best_bound})
+    if not nx.check_planarity(h)[0]: raise RuntimeError('Özel hibrit motoru geçersiz graf üretti')
+    kept=h.number_of_edges()
+    if best_bound is not None and kept>best_bound: raise RuntimeError('Tutarsız üst sınır')
+    optimal=(best_bound is not None and kept==best_bound)
+    gap=(best_bound-kept) if best_bound is not None else None
+    status='Optimum kanıtlandı' if optimal else 'Geçerli özel hibrit çözüm; optimumluk kanıtlanmadı'
+    research={
+        'algorithm':'Özel Hibrit (Dinamik)',
+        'custom_name':custom_name,
+        'config':{'stage1':stage1,'refine_ops':refine_ops,'use_global_ilp':use_global_ilp,'ilp_share':ilp_share,'seed':seed,'reuse':reuse},
+        'stages':stages,
+        'upper_bound':best_bound,
+        'lower_bound':kept,
+        'optimal':optimal,
+        'gap_edges':gap,
+        'blocks':blocks,
+        'operators':operators,
+        'trace':trace,
+        'counters':counters,
+        'optimization_seconds':round(time.monotonic()-start,5),
+        'budget_exceeded':time.monotonic()>(start+budget),
+        'note':'Kullanıcı tarafından dinamik olarak yapılandırılmış çok aşamalı hibrit çözüm.'
+    }
+    return h,status,best_bound,total_rounds,research
+
 def solve(data):
     g=graf_olustur(data['nodes'], data['edges'])
     if len(g)>60 or g.number_of_edges()>200: raise ValueError('Bu sürüm en çok 60 düğüm ve 200 kenar kabul eder.')
     mode=data.get('mode','greedy'); start=time.monotonic(); budget=max(1,min(120,int(data.get('budget',10))))
-    if mode=='kadapt':
+    if mode in ('kadapt','custom_hybrid'):
         planar=nx.check_planarity(g)[0]
         r={'nodes':sorted(g),'edges':sorted(kenar(*e) for e in g.edges),'direct':dogrudan_yapilar(g) if not planar else {'K5':None,'K3,3':None},'planar_initial':planar,'removed':[]}
     else: r=analiz(g)
     initial=nx.Graph(); initial.add_nodes_from(g); initial.add_edges_from(r.get('final_edges',[])); h=initial.copy(); status='Geçerli sezgisel çözüm'; bound=None; rounds=0
     rng=random.Random(42); research={}; drawing={}
-    if mode not in ('greedy','local','exact','hybrid','ldt','delta','delta_ilp','kadapt'): raise ValueError('Bilinmeyen çözüm motoru')
+    if mode not in ('greedy','local','exact','hybrid','ldt','delta','delta_ilp','kadapt','custom_hybrid'): raise ValueError('Bilinmeyen çözüm motoru')
+    if mode=='custom_hybrid':
+        h,status,bound,rounds,research=run_custom_hybrid(g,start,budget,max(0,min(1000,int(data.get('iterations',100)))),data.get('custom_hybrid'),reuse_default=bool(data.get('reuse',True)))
     if mode=='kadapt':
         h,research=kadapt_optimize(g,start+budget,max(0,min(1000,int(data.get('iterations',100)))),strategy=data.get('strategy','balanced'),seed=int(data.get('seed',42)),reuse=bool(data.get('reuse',True)),disabled=data.get('disabled',[]))
         rounds=sum(x['calls'] for x in research['operators'].values()); bound=research['upper_bound']; status='Optimum kanıtlandı' if research['optimal'] else 'Geçerli çözüm; optimumluk kanıtlanmadı'
@@ -70,7 +196,7 @@ def solve(data):
             for e in witness: row[idx[e]]=1
             cuts.append(row); upper.append(len(witness)-1)
         if status!='Optimum kanıtlandı': status='Geçerli çözüm; optimumluk kanıtlanmadı'
-    elif mode!='kadapt' and not r['removed']: status='Optimum: tüm kenarlar korundu'; bound=g.number_of_edges()
+    elif mode not in ('kadapt','custom_hybrid') and not r['removed']: status='Optimum: tüm kenarlar korundu'; bound=g.number_of_edges()
     # Reconstruct a certificate-backed deletion trace for the actual selected solution.
     final=set(kenar(*e) for e in h.edges); work=g.copy(); steps=[]
     while True:

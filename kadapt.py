@@ -16,10 +16,11 @@ def graph(v,e):
 def clear_cache():
     with _LOCK: _CACHE.clear()
 
-def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=True, disabled=()):
+def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=True, disabled=(), warm_edges=None):
     if strategy not in ('fast','balanced','exact'): raise ValueError('Geçersiz K-ADAPT stratejisi')
     rng=random.Random(seed); start=time.monotonic(); stats=Counter(); ops={}; trace=[]; reports=[]; all_kept=set(); total_bound=0
     disabled=set(disabled)
+    warm_set=frozenset(kenar(*e) for e in warm_edges) if warm_edges else frozenset()
     blocks=[graph({v for e in b for v in e}, {kenar(*e) for e in b}) for b in nx.biconnected_component_edges(g)]
     blocks.sort(key=lambda b:(-b.number_of_edges(), sorted(b)))
     for bi,b in enumerate(blocks):
@@ -93,6 +94,9 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
             return F
         # Always have a valid spanning forest, even with exhausted optimization budget.
         F=set(es(nx.minimum_spanning_tree(b))); cached=None
+        if warm_set:
+            w_cand=set(warm_set)&E
+            if len(w_cand)>len(F) and check(w_cand)[0]: F=w_cand; stats['warm_starts']+=1
         if reuse and 'incremental' not in disabled:
             with _LOCK:
                 cached=_CACHE.get(key)
@@ -102,7 +106,9 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
                     matches=[(len(E.intersection(k[1])),v) for k,v in _CACHE.items() if set(k[0])==V]
                     warm=max(matches,key=lambda t:t[0])[1] if matches else None
             if cached:
-                f,u,ws=cached; F=set(f); upper=min(upper,u); stats['block_cache_hits']+=1
+                f,u,ws=cached
+                if len(f)>=len(F): F=set(f)
+                upper=min(upper,u); stats['block_cache_hits']+=1
                 for w in ws: remember(w)
             elif warm:
                 f,_,ws=warm
