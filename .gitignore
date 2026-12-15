@@ -41,3 +41,8 @@ desktop.ini
 *.log
 graf.json
 deney_raporu.md
+
+# Playwright & PyInstaller build artifacts
+.playwright-mcp/
+*.spec
+release_dist/

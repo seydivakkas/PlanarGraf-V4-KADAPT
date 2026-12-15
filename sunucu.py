@@ -5,7 +5,7 @@ import networkx as nx
 from algoritma import *
 from arastirma import ldt, delta, balancers
 from kadapt import optimize as kadapt_optimize
-ROOT=Path(__file__).parent
+ROOT=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent))
 
 CUSTOM_STAGE1=('kadapt_fast','greedy','ldt','delta','local')
 CUSTOM_REFINE_OPS=('memory','cache','incremental','batch','exchange','destroy_repair','ldt','local_ilp')
@@ -239,6 +239,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status); self.send_header('Content-Type',typ); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
     def do_GET(self):
         if self.path=='/': self.send((ROOT/'index.html').read_bytes(),'text/html; charset=utf-8')
+        elif self.path=='/favicon.ico': self.send(b'','image/x-icon',204)
         else: self.send(b'Not found','text/plain',404)
     def do_POST(self):
         try:
@@ -248,7 +249,15 @@ class Handler(BaseHTTPRequestHandler):
             self.send(json.dumps(result,ensure_ascii=False).encode(),'application/json; charset=utf-8')
         except Exception as e: self.send(json.dumps({'error':str(e)},ensure_ascii=False).encode(),'application/json; charset=utf-8',400)
 if __name__=='__main__':
-    server=ThreadingHTTPServer(('127.0.0.1',8765),Handler)
-    print('PlanarGraf: http://127.0.0.1:8765',flush=True)
-    if '--no-browser' not in sys.argv: threading.Timer(.5,lambda:webbrowser.open('http://127.0.0.1:8765')).start()
-    server.serve_forever()
+    server=None; port=8765
+    for p in range(8765,8776):
+        try:
+            server=ThreadingHTTPServer(('127.0.0.1',p),Handler); port=p; break
+        except OSError: continue
+    if server is None: raise RuntimeError('8765-8775 portlari mesgul.')
+    url=f'http://127.0.0.1:{port}'
+    print(f'PlanarGraf: {url}',flush=True)
+    if '--no-browser' not in sys.argv: threading.Timer(.5,lambda:webbrowser.open(url)).start()
+    try: server.serve_forever()
+    except KeyboardInterrupt: pass
+    finally: server.server_close()

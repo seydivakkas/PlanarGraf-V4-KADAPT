@@ -1,0 +1,135 @@
+name: Windows Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (örn. v4.1.0)"
+        required: true
+        default: "v4.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Build Windows x64 Release
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+
+    steps:
+      - name: Depoyu indir
+        uses: actions/checkout@v4
+
+      - name: Python 3.12 kur
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Bağımlılıkları ve PyInstaller'ı kur
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Test paketini doğrula
+        run: python -m unittest discover -s tests -v
+
+      - name: Tag adını belirle
+        id: meta
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+
+      - name: Windows bağımsız (.exe) derle
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          pyinstaller --noconfirm --clean --onefile --console `
+            --name "PlanarGraf-$tag-Windows-x64" `
+            --add-data "index.html;." `
+            --collect-submodules scipy.optimize `
+            --collect-data scipy.optimize `
+            sunucu.py
+
+      - name: Derlenen .exe dosyasını canlı doğrula
+        shell: pwsh
+        run: |
+          $exe = "dist\PlanarGraf-${{ steps.meta.outputs.tag }}-Windows-x64.exe"
+          python -c @"
+          import json, subprocess, sys, time, urllib.request
+          proc = subprocess.Popen([r'$exe', '--no-browser'])
+          try:
+              for _ in range(60):
+                  try:
+                      with urllib.request.urlopen('http://127.0.0.1:8765/', timeout=2) as r:
+                          assert r.status == 200 and 'PlanarGraf' in r.read().decode('utf-8')
+                          break
+                  except Exception:
+                      time.sleep(0.3)
+              else:
+                  raise RuntimeError('EXE sunucu zamaninda baslamadi')
+              with urllib.request.urlopen('http://127.0.0.1:8765/favicon.ico', timeout=2) as rf:
+                  assert rf.status == 204
+              payload = json.dumps({
+                  'nodes': ['1','2','3','4','5','6'],
+                  'edges': [[str(i),str(j)] for i in range(1,7) for j in range(i+1,7)],
+                  'mode': 'custom_hybrid', 'budget': 3, 'iterations': 20, 'reuse': False,
+                  'custom_hybrid': {'name': 'Release Test', 'stage1': 'delta', 'refine_ops': ['memory','cache','batch','exchange'], 'use_global_ilp': True, 'ilp_share': 40}
+              }).encode('utf-8')
+              req = urllib.request.Request('http://127.0.0.1:8765/api/solve', data=payload, headers={'Content-Type':'application/json'}, method='POST')
+              with urllib.request.urlopen(req, timeout=15) as r:
+                  d = json.loads(r.read().decode('utf-8'))
+                  assert r.status == 200 and d['crossings'] == 0 and d['geometry_verified'] is True and len(d['final_edges']) == 12
+                  print('WINDOWS EXE SMOKE TEST PASS:', d['status'])
+          finally:
+              proc.terminate()
+              proc.wait(timeout=5)
+          "@
+
+      - name: Windows taşınabilir (.zip) ve SHA256SUMS oluştur
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $stage = "release_dist\PlanarGraf-$tag-Windows-Portable"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item algoritma.py, arastirma.py, kadapt.py, sunucu.py, index.html, baslat.bat, requirements.txt, README.md, CHANGELOG.md, LICENSE -Destination $stage
+          Copy-Item docs -Destination "$stage\docs" -Recurse
+          Copy-Item benchmarks -Destination "$stage\benchmarks" -Recurse
+          $zip = "dist\PlanarGraf-$tag-Windows-Portable.zip"
+          Compress-Archive -Path $stage -DestinationPath $zip -Force
+          $exe = "dist\PlanarGraf-$tag-Windows-x64.exe"
+          $hashes = @($exe, $zip) | ForEach-Object {
+              $h = (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower()
+              "$h  $(Split-Path $_ -Leaf)"
+          }
+          $hashes | Out-File -FilePath "dist\SHA256SUMS.txt" -Encoding ascii
+
+      - name: GitHub Release yayınla
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "PlanarGraf ${{ steps.meta.outputs.tag }} — Windows Release"
+          body: |
+            ## PlanarGraf ${{ steps.meta.outputs.tag }} (K-ADAPT + Dinamik Özel Hibrit)
+
+            ### İndirilebilir Windows Paketleri
+            - **`PlanarGraf-${{ steps.meta.outputs.tag }}-Windows-x64.exe`** — Python kurulumu gerektirmeyen tek dosyalık bağımsız Windows uygulaması. Çift tıkladığınızda yerel sunucu (`http://127.0.0.1:8765`) başlar ve tarayıcı otomatik açılır.
+            - **`PlanarGraf-${{ steps.meta.outputs.tag }}-Windows-Portable.zip`** — Python 3.11+ kurulu sistemler için `baslat.bat`, kaynak kodlar ve teknik dokümantasyon paketi.
+            - **`SHA256SUMS.txt`** — Dosya bütünlüğü doğrulama özetleri.
+
+            ### Öne Çıkan Özellikler
+            - **K-ADAPT V4**: Blok ayrıştırma, Kuratowski engel belleği, adaptif operatör seçimi ve global üst sınır kanıtı.
+            - **✦ Özel Hibrit Yöntemim**: 3 aşamalı dinamik hibrit oluşturucu, hazır şablonlar, `localStorage` kayıt ve 9 motorluk soğuk karşılaştırma.
+            - **Bağımsız Tam Sayı Geometrik Doğrulama**: Tüm çizimlerde 0 kesişim garantisi.
+
+            > **Lisans:** Özel Lisans — Tüm Hakları Saklıdır (Telif Hakkı © 2026 Seydi Eryılmaz `@seydivakkas`).
+          files: |
+            dist/PlanarGraf-${{ steps.meta.outputs.tag }}-Windows-x64.exe
+            dist/PlanarGraf-${{ steps.meta.outputs.tag }}-Windows-Portable.zip
+            dist/SHA256SUMS.txt

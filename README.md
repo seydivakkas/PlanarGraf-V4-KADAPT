@@ -68,7 +68,10 @@ Ayrıntılı teknik mimari için [docs/MIMARI.md](docs/MIMARI.md), V3 araştırm
 - **Python 3.11+**
 - Bağımlılıklar: `networkx>=3.2,<4`, `scipy>=1.11,<2`, `numpy>=1.26,<3`
 
-### Windows (Tek Tıkla)
+### Windows (Hazır Sürüm — Python Gerektirmez)
+[GitHub Releases](https://github.com/seydivakkas/PlanarGraf-V4-KADAPT/releases) sayfasından **`PlanarGraf-v4.1.0-Windows-x64.exe`** dosyasını indirip çift tıklamanız yeterlidir. Yerel sunucu otomatik başlar ve tarayıcı açılır.
+
+### Windows (Kaynak Koddan Tek Tıkla)
 Depoyu indirdikten sonra **`baslat.bat`** dosyasına çift tıklayın. Betik bağımlılıkları kontrol eder, yerel sunucuyu başlatır ve tarayıcıyı otomatik açar.
 
 ### Komut Satırı (Windows / Linux / macOS)
