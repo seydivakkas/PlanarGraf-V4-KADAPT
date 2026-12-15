@@ -116,7 +116,8 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
                     if w<=E: remember(w)
                 cand=set(f)&E
                 if len(cand)>len(F) and check(cand)[0]: F=cand; stats['warm_starts']+=1
-        ok,w=check(E,True)
+        # Do not extract a costly counterexample when the search budget is exhausted.
+        ok,w=check(E,time.monotonic()<end)
         if ok: F=set(E); upper=len(E)
         elif len(F)<bound() and time.monotonic()<end:
             # Conflict-guided deletion then batch completion; every saved witness is an original subgraph.
@@ -147,7 +148,8 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
             elif name=='destroy_repair':
                 cand=base-set(rng.sample(sorted(base),min(len(base),max(1,len(base)//8)))); cand=batch(cand,missing+sorted(E-cand))
             elif name=='ldt':
-                h,_=ldt(b,min(end,time.monotonic()+max(.01,(end-time.monotonic())*.25)),min(20,iterations)); cand=set(es(h))
+                h,meta=ldt(b,min(end,time.monotonic()+max(.01,(end-time.monotonic())*.25)),min(20,iterations)); cand=set(es(h))
+                stats['planarity_calls']+=meta['planarity_calls']; stats['ldt_planarity_calls']+=meta['planarity_calls']
             else: cand=exact(base,name=='local_ilp')
             if not check(cand)[0]: stats['rejected_candidates']+=1; cand=base
             if len(cand)>=len(current) or (name=='destroy_repair' and len(cand)>=len(best)-2): current=set(cand)
@@ -165,5 +167,6 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
                 _CACHE[key]=(frozenset(best),ub,frozenset(pool)); _CACHE.move_to_end(key)
                 while len(_CACHE)>_MAX_CACHE: _CACHE.popitem(last=False)
     h=graph(g,all_kept)
+    stats['planarity_calls']+=1
     if not nx.check_planarity(h)[0]: raise RuntimeError('Blok birleşimi geçersiz')
     return h,{'algorithm':'K-ADAPT V4','strategy':strategy,'seed':seed,'upper_bound':total_bound,'lower_bound':len(all_kept),'optimal':len(all_kept)==total_bound,'gap_edges':total_bound-len(all_kept),'blocks':reports,'operators':ops,'trace':trace,'counters':dict(stats),'optimization_seconds':round(time.monotonic()-start,5),'budget_exceeded':time.monotonic()>deadline,'note':'Soft deadline; final trace and drawing are separate. Global bound is sum of valid block bounds.'}

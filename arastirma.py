@@ -3,21 +3,30 @@ import itertools as it, heapq, time, math, random
 import networkx as nx
 from algoritma import kenar, geometrik_kontrol
 
-def tamamla(g,h):
+def tamamla(g,h,deadline=None,check=nx.check_planarity):
+    """Maximality is attempted only while the soft search budget remains."""
     for e in sorted(kenar(*e) for e in g.edges):
+        if deadline is not None and time.monotonic()>=deadline: break
         if not h.has_edge(*e):
             h.add_edge(*e)
-            if not nx.check_planarity(h)[0]: h.remove_edge(*e)
+            if not check(h)[0]: h.remove_edge(*e)
     return h
 
 def ldt(g, deadline, limit):
     """ESA 2024 §4 LDT Phase I/II, deterministic forest construction."""
     h=nx.Graph(); h.add_nodes_from(g); rounds=0; checks=0
-    vertices=sorted(g); triangles=[]; diamonds=[]
+    planarity_calls=0
+    def check(graph):
+        nonlocal planarity_calls
+        planarity_calls+=1
+        return nx.check_planarity(graph)
+    triangles=[]; diamonds=[]
     for a,b in sorted(kenar(*e) for e in g.edges):
+        if time.monotonic()>=deadline: break
         common=sorted(set(g[a]) & set(g[b]))
         triangles.extend((a,b,c) for c in common if b<c)
         for c,d in it.combinations(common,2):
+            if time.monotonic()>=deadline: break
             diamonds.append((a,b,c,d)) # bases, tips; extra edge between tips ignored
     def te(t): return list(it.combinations(t,2))
     def de(d):
@@ -56,16 +65,22 @@ def ldt(g, deadline, limit):
     for a,b in h.edges: c.union(a,b)
     for a,b in sorted(kenar(*e) for e in g.edges):
         if c[a]!=c[b]: h.add_edge(a,b); c.union(a,b)
-    assert nx.check_planarity(h)[0]
-    raw=h.number_of_edges(); tamamla(g,h)
-    return h, {'algorithm':'LDT+ (ESA 2024)','iterations':rounds,'candidate_checks':checks,'raw_edges':raw,'converged':exhausted,'note':'LDT Phase I/II + maximality postprocess; budget may truncate local search.'}
+    raw=h.number_of_edges(); tamamla(g,h,deadline,check)
+    # Mandatory final validation is outside the soft search deadline.
+    if not check(h)[0]: raise RuntimeError('LDT geçersiz graf üretti')
+    return h, {'algorithm':'LDT+ (ESA 2024)','iterations':rounds,'candidate_checks':checks,'planarity_calls':planarity_calls,'raw_edges':raw,'converged':exhausted,'budget_exceeded':time.monotonic()>deadline,'note':'LDT Phase I/II + budget-aware maximality; final validation is mandatory.'}
 
 def delta(g,deadline,limit,seed=42):
     """MPS specialization of ΔSearch §3: monotone additions, split failed groups.
     Starts empty (equivalent to deleting all edges from a nonplanar input).
     Priority inherited from parent reward; multi-start deterministic shuffled orders.
     """
-    es=sorted(kenar(*e) for e in g.edges); rng=random.Random(seed); best=nx.Graph(); best.add_nodes_from(g); tests=0; starts=0; trace=[]
+    es=sorted(kenar(*e) for e in g.edges); rng=random.Random(seed); best=nx.minimum_spanning_tree(g); tests=0; starts=0; trace=[]
+    planarity_calls=0
+    def check(graph):
+        nonlocal planarity_calls
+        planarity_calls+=1
+        return nx.check_planarity(graph)
     while tests<limit and time.monotonic()<deadline:
         h=nx.Graph(); h.add_nodes_from(g); order=es.copy()
         if starts: rng.shuffle(order)
@@ -73,7 +88,7 @@ def delta(g,deadline,limit,seed=42):
         if order: heapq.heappush(q,(-len(order),next(serial),order))
         while q and tests<limit and time.monotonic()<deadline:
             _,_,group=heapq.heappop(q); h.add_edges_from(group); tests+=1
-            ok=nx.check_planarity(h)[0]
+            ok=check(h)[0]
             if len(trace)<50: trace.append({'size':len(group),'accepted':ok})
             if not ok:
                 h.remove_edges_from(group)
@@ -82,8 +97,9 @@ def delta(g,deadline,limit,seed=42):
                     for part in (group[:mid],group[mid:]): heapq.heappush(q,(-len(group),next(serial),part))
         if h.number_of_edges()>best.number_of_edges(): best=h
         if not es or best.number_of_edges()==len(es): break
-    raw=best.number_of_edges(); tamamla(g,best)
-    return best, {'algorithm':'ΔSearch MPS (2026)','iterations':tests,'starts':starts,'raw_edges':raw,'trace':trace,'note':'Independent monotone specialization with multistart and maximality postprocess.'}
+    raw=best.number_of_edges(); tamamla(g,best,deadline,check)
+    if not check(best)[0]: raise RuntimeError('Delta geçersiz graf üretti')
+    return best, {'algorithm':'ΔSearch MPS (2026)','iterations':tests,'planarity_calls':planarity_calls,'starts':starts,'raw_edges':raw,'trace':trace,'budget_exceeded':time.monotonic()>deadline,'note':'Independent monotone specialization with budget-aware completion; final validation is mandatory.'}
 
 def balancers(g, initial, weights, method, deadline, iterations):
     """Pupyrev-inspired softmax barycentric weights; finite-difference L-BFGS-B.
