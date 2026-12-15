@@ -1,0 +1,163 @@
+"""K-ADAPT: block-wise certificate-guided adaptive planar subgraph search.
+Original experimental hybrid, not a reproduction or performance guarantee.
+"""
+import math, random, time, threading
+from collections import OrderedDict, Counter
+import networkx as nx
+from algoritma import kenar
+from arastirma import ldt
+
+_CACHE=OrderedDict(); _LOCK=threading.Lock(); _MAX_CACHE=128
+
+def es(g): return frozenset(kenar(*e) for e in g.edges)
+def graph(v,e):
+    g=nx.Graph(); g.add_nodes_from(sorted(v)); g.add_edges_from(sorted(e)); return g
+
+def clear_cache():
+    with _LOCK: _CACHE.clear()
+
+def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=True, disabled=()):
+    if strategy not in ('fast','balanced','exact'): raise ValueError('Geçersiz K-ADAPT stratejisi')
+    rng=random.Random(seed); start=time.monotonic(); stats=Counter(); ops={}; trace=[]; reports=[]; all_kept=set(); total_bound=0
+    disabled=set(disabled)
+    blocks=[graph({v for e in b for v in e}, {kenar(*e) for e in b}) for b in nx.biconnected_component_edges(g)]
+    blocks.sort(key=lambda b:(-b.number_of_edges(), sorted(b)))
+    for bi,b in enumerate(blocks):
+        V=set(b); E=es(b); key=(tuple(sorted(V)),tuple(sorted(E))); pool=set(); checkcache={}; heat=Counter(); blockstart=time.monotonic(); end=blockstart+max(0,deadline-blockstart)/(len(blocks)-bi)
+        upper=min(len(E),max(0,3*len(V)-6)) if len(V)>=3 else len(E)
+        if len(V)>=3 and nx.is_bipartite(b): upper=min(upper,2*len(V)-4)
+        def remember(w):
+            w=frozenset(w)
+            if w and w not in pool:
+                pool.add(w); heat.update(w); stats['certificates']+=1
+        def check(F, witness=False):
+            F=frozenset(F)
+            if 'memory' not in disabled:
+                for w in pool:
+                    if w<=F: stats['certificate_hits']+=1; return False,w
+            if 'cache' not in disabled and F in checkcache:
+                ok,w=checkcache[F]
+                if ok or not witness or w: stats['planarity_cache_hits']+=1; return ok,w
+            stats['planarity_calls']+=1
+            ok,c=nx.check_planarity(graph(V,F),counterexample=witness)
+            w=es(c) if not ok and witness else frozenset()
+            if w: remember(w)
+            if len(checkcache)<4000: checkcache[F]=(ok,w)
+            return ok,w
+        def bound():
+            used=set(); count=0
+            for w in sorted(pool,key=lambda w:(len(w),sorted(w))):
+                if not used.intersection(w): used.update(w); count+=1
+            return min(upper,len(E)-count)
+        def batch(F, order):
+            F=set(F); queue=[list(order)]
+            while queue and time.monotonic()<end:
+                part=[e for e in queue.pop() if e not in F]
+                if not part: continue
+                if check(F.union(part),True)[0]: F.update(part)
+                elif len(part)>1:
+                    mid=len(part)//2; queue.extend([part[mid:],part[:mid]])
+            return F
+        def exact(F, local):
+            # A local solve freezes edges outside a sampled region. Its dual is NOT a global bound.
+            nonlocal upper
+            import numpy as np
+            from scipy.optimize import milp,Bounds,LinearConstraint
+            from scipy.sparse import csr_matrix
+            edges=sorted(E); n=len(edges); idx={e:i for i,e in enumerate(edges)}
+            region=set(E)
+            if local:
+                missing=list(sorted(E-F)); rng.shuffle(missing); missing=missing[:6]
+                region=set(missing)
+                for w in pool:
+                    if w.intersection(missing): region.update(w)
+                region.update(e for e in E if any(v in e for f in missing for v in f))
+                if len(region)>30: region=set(missing)|set(rng.sample(sorted(region-set(missing)),30-len(missing)))
+            lo=np.zeros(n); hi=np.ones(n)
+            for e in E-region: lo[idx[e]]=hi[idx[e]]=int(e in F)
+            until=min(end,time.monotonic()+max(.02,(end-time.monotonic())*(.8 if strategy=='exact' else .35)))
+            while time.monotonic()<until:
+                # Valid certificate cuts and Euler edge cap (also valid in a local subproblem).
+                ws=sorted(pool,key=lambda w:(len(w),sorted(w))); rows=np.zeros((len(ws)+1,n)); rows[0,:]=1
+                caps=[upper]
+                for i,w in enumerate(ws,1):
+                    for e in w: rows[i,idx[e]]=1
+                    caps.append(len(w)-1)
+                r=milp(-np.ones(n),integrality=np.ones(n),bounds=Bounds(lo,hi),constraints=LinearConstraint(csr_matrix(rows),-np.inf,np.array(caps)),options={'time_limit':max(.001,until-time.monotonic()),'mip_rel_gap':0})
+                stats['milp_calls']+=1
+                dual=getattr(r,'mip_dual_bound',None)
+                if not local and dual is not None and math.isfinite(dual): upper=min(upper,math.floor(-dual+1e-6))
+                if r.x is None: break
+                cand={e for i,e in enumerate(edges) if r.x[i]>.5}
+                if check(cand,True)[0]: return cand if len(cand)>=len(F) else F
+            return F
+        # Always have a valid spanning forest, even with exhausted optimization budget.
+        F=set(es(nx.minimum_spanning_tree(b))); cached=None
+        if reuse and 'incremental' not in disabled:
+            with _LOCK:
+                cached=_CACHE.get(key)
+                if cached: _CACHE.move_to_end(key)
+                else:
+                    # Reuse only edges/certificates still present; validate warm start independently.
+                    matches=[(len(E.intersection(k[1])),v) for k,v in _CACHE.items() if set(k[0])==V]
+                    warm=max(matches,key=lambda t:t[0])[1] if matches else None
+            if cached:
+                f,u,ws=cached; F=set(f); upper=min(upper,u); stats['block_cache_hits']+=1
+                for w in ws: remember(w)
+            elif warm:
+                f,_,ws=warm
+                for w in ws:
+                    if w<=E: remember(w)
+                cand=set(f)&E
+                if len(cand)>len(F) and check(cand)[0]: F=cand; stats['warm_starts']+=1
+        ok,w=check(E,True)
+        if ok: F=set(E); upper=len(E)
+        elif len(F)<bound() and time.monotonic()<end:
+            # Conflict-guided deletion then batch completion; every saved witness is an original subgraph.
+            cand=set(E)
+            while time.monotonic()<end:
+                ok,w=check(cand,True)
+                if ok:
+                    if len(cand)>len(F): F=cand
+                    break
+                e=max(w,key=lambda e:(heat[e],b.degree(e[0])+b.degree(e[1]),e)); cand.remove(e)
+            F=batch(F,sorted(E-F,key=lambda e:(heat[e],e)))
+        best=set(F); current=set(F); names=['batch','exchange','destroy_repair','ldt','local_ilp','global_ilp']; names=[n for n in names if n not in disabled and (strategy!='fast' or 'ilp' not in n)]
+        localstats={n:[0,0.] for n in names}
+        for i in range(max(0,iterations)):
+            if not names or time.monotonic()>=end or len(best)>=bound(): break
+            if strategy=='exact' and 'global_ilp' in names and i==0: name='global_ilp'
+            else: name=max(names,key=lambda n:(float('inf') if localstats[n][0]==0 else localstats[n][1]/localstats[n][0]+math.sqrt(2*math.log(i+2)/localstats[n][0]),-names.index(n)))
+            t=time.monotonic(); old=len(best); base=set(current); missing=sorted(E-base); rng.shuffle(missing)
+            if name=='batch': cand=batch(base,missing)
+            elif name=='exchange':
+                cand=set(base)
+                if missing:
+                    e=missing[0]; cand.add(e); ok,w=check(cand,True)
+                    if not ok:
+                        cand.remove(max(w-{e},key=lambda x:(heat[x],x)))
+                        if not check(cand)[0]: cand=set(base)
+                    cand=batch(cand,missing[1:]+sorted(E-cand))
+            elif name=='destroy_repair':
+                cand=base-set(rng.sample(sorted(base),min(len(base),max(1,len(base)//8)))); cand=batch(cand,missing+sorted(E-cand))
+            elif name=='ldt':
+                h,_=ldt(b,min(end,time.monotonic()+max(.01,(end-time.monotonic())*.25)),min(20,iterations)); cand=set(es(h))
+            else: cand=exact(base,name=='local_ilp')
+            if not check(cand)[0]: stats['rejected_candidates']+=1; cand=base
+            if len(cand)>=len(current) or (name=='destroy_repair' and len(cand)>=len(best)-2): current=set(cand)
+            if len(cand)>len(best): best=set(cand)
+            dt=time.monotonic()-t; gain=len(best)-old; reward=gain/max(.01,dt); localstats[name][0]+=1; localstats[name][1]+=reward
+            rec=ops.setdefault(name,{'calls':0,'gain':0,'seconds':0.}); rec['calls']+=1; rec['gain']+=gain; rec['seconds']+=dt
+            if len(trace)<300: trace.append({'block':bi+1,'operator':name,'kept':len(best),'upper':bound(),'gain':gain,'seconds':round(time.monotonic()-start,5)})
+        # Keep a maximal feasible result when budget permits; no optimum claim without valid bound.
+        best=batch(best,sorted(E-best)); ub=bound()
+        if len(best)>ub: raise RuntimeError('Tutarsız üst sınır')
+        all_kept.update(best); total_bound+=ub
+        reports.append({'block':bi+1,'nodes':len(V),'edges':len(E),'kept':len(best),'upper':ub,'certificates':len(pool),'cache_hit':bool(cached),'heatmap':[[list(e),c] for e,c in heat.most_common(12)]})
+        if reuse and 'incremental' not in disabled:
+            with _LOCK:
+                _CACHE[key]=(frozenset(best),ub,frozenset(pool)); _CACHE.move_to_end(key)
+                while len(_CACHE)>_MAX_CACHE: _CACHE.popitem(last=False)
+    h=graph(g,all_kept)
+    if not nx.check_planarity(h)[0]: raise RuntimeError('Blok birleşimi geçersiz')
+    return h,{'algorithm':'K-ADAPT V4','strategy':strategy,'seed':seed,'upper_bound':total_bound,'lower_bound':len(all_kept),'optimal':len(all_kept)==total_bound,'gap_edges':total_bound-len(all_kept),'blocks':reports,'operators':ops,'trace':trace,'counters':dict(stats),'optimization_seconds':round(time.monotonic()-start,5),'budget_exceeded':time.monotonic()>deadline,'note':'Soft deadline; final trace and drawing are separate. Global bound is sum of valid block bounds.'}

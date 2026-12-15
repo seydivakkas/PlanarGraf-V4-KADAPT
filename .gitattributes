@@ -1,0 +1,14 @@
+# Normalize line endings across platforms
+* text=auto eol=lf
+
+# Windows batch scripts must use CRLF
+*.bat text eol=crlf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.docx binary
+*.pdf binary

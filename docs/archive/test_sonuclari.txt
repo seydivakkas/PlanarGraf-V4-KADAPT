@@ -1,0 +1,8 @@
+.
+----------------------------------------------------------------------
+Ran 1 test in 1.337s
+
+OK
+32 motor senaryosu: 8 örnek × 4 yöntem.
+Chromium arayüz testi (gerçek Python çözüm fonksiyonu test köprüsüyle): K5, K3,3, matris içe aktarma, düğüm ekleme, geri alma, karşılaştırma, rapor başarılı. Ortam tarayıcı localhost erişimini engelledi; HTTP üzerinden tarayıcı uçtan uca test edilmedi. Windows kabul testi yapılmadı.
+HTTP GET ve POST smoke testi Python HTTP istemcisi ile PASS.

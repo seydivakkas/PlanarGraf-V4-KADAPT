@@ -1,0 +1,34 @@
+[project]
+name = "planargraf-kadapt"
+version = "4.0.0"
+description = "PlanarGraf V4 — K-ADAPT: Dinamik Graf Düzlemselleştirme ve Kuratowski Analiz Laboratuvarı"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11"
+authors = [
+    { name = "Seydi Eryılmaz", email = "seydivakkaseryilmaz@gmail.com" },
+]
+keywords = [
+    "planar-graph",
+    "maximum-planar-subgraph",
+    "kuratowski",
+    "graph-drawing",
+    "chrobak-payne",
+    "combinatorial-optimization",
+    "ilp",
+]
+dependencies = [
+    "networkx>=3.2,<4",
+    "scipy>=1.11,<2",
+    "numpy>=1.26,<3",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-v"

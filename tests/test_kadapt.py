@@ -1,0 +1,52 @@
+from pathlib import Path
+import sys
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import unittest,time,itertools,math
+import networkx as nx
+from kadapt import optimize,clear_cache,es
+from algoritma import ornek,ORNEKLER,geometrik_kontrol,duzlem_konum
+from sunucu import solve
+
+class KAdaptTest(unittest.TestCase):
+    def verify(self,g,h,r):
+        self.assertEqual(set(g),set(h)); self.assertTrue(es(h)<=es(g)); self.assertTrue(nx.check_planarity(h)[0]); self.assertLessEqual(len(h.edges),r['upper_bound']); self.assertEqual(r['optimal'],len(h.edges)==r['upper_bound']); self.assertEqual(r['gap_edges'],r['upper_bound']-len(h.edges))
+    def test_atlas(self):
+        for g in nx.graph_atlas_g():
+            g=nx.relabel_nodes(g,str); h,r=optimize(g,time.monotonic()+.15,4,strategy='fast',reuse=False); self.verify(g,h,r)
+    def test_exhaustive_small_optimum(self):
+        # Independent enumeration of all edge deletion sizes, only nonplanar atlas graphs through six vertices.
+        for g in nx.graph_atlas_g():
+            if len(g)>6 or nx.check_planarity(g)[0]: continue
+            g=nx.relabel_nodes(g,str); ee=list(g.edges); opt=None
+            for k in range(len(ee)+1):
+                for rem in itertools.combinations(ee,k):
+                    x=g.copy(); x.remove_edges_from(rem)
+                    if nx.check_planarity(x)[0]: opt=len(ee)-k; break
+                if opt is not None: break
+            h,r=optimize(g,time.monotonic()+1,10,strategy='exact',reuse=False); self.verify(g,h,r); self.assertLessEqual(len(h.edges),opt); self.assertGreaterEqual(r['upper_bound'],opt)
+            if r['optimal']: self.assertEqual(len(h.edges),opt)
+    def test_api(self):
+        for name in ORNEKLER:
+            for strategy in ('fast','balanced','exact'):
+                g=ornek(name); r=solve(dict(nodes=list(g),edges=list(g.edges),mode='kadapt',budget=1,iterations=12,reuse=False,strategy=strategy)); h=nx.Graph();h.add_nodes_from(g);h.add_edges_from(r['final_edges']);self.verify(g,h,r['research']);self.assertFalse(geometrik_kontrol(h,r['positions'])); self.assertEqual(len(r['removed'])+len(h.edges),len(g.edges))
+                work=set(es(g))
+                for step in r['steps']:
+                    e=tuple(step['kaldirilan']);self.assertIn(e,work)
+                    if step['sertifika']: self.assertIn(e,set(map(tuple,step['sertifika']))); self.assertFalse(nx.check_planarity(nx.Graph(step['sertifika']))[0])
+                    work.remove(e)
+                self.assertEqual(work,es(h))
+    def test_reuse_and_edit(self):
+        clear_cache(); g=ornek('K5 + K3,3'); h,r=optimize(g,time.monotonic()+1,20); h,r=optimize(g,time.monotonic()+1,20);self.verify(g,h,r);self.assertEqual(r['counters']['block_cache_hits'],2)
+        g.remove_edge('1','2');h,r=optimize(g,time.monotonic()+1,20);self.verify(g,h,r);self.assertGreaterEqual(r['counters']['block_cache_hits'],1)
+        g.add_edge('1','2'); h,r=optimize(g,time.monotonic()+1,20);self.verify(g,h,r);self.assertTrue(r['optimal'])
+    def test_random_and_ablation(self):
+        for seed in range(8):
+            g=nx.relabel_nodes(nx.gnp_random_graph(12,.5,seed=seed),str)
+            for disabled in ((),('memory','cache','incremental')):
+                h,r=optimize(g,time.monotonic()+.35,12,reuse=False,disabled=disabled);self.verify(g,h,r); self.assertFalse(geometrik_kontrol(h,duzlem_konum(h)))
+    def test_exhausted_budget(self):
+        g=ornek('K6');h,r=optimize(g,time.monotonic()-1,0,reuse=False);self.verify(g,h,r)
+if __name__=='__main__': unittest.main(verbosity=2)
