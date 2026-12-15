@@ -172,4 +172,65 @@ class KAdaptTest(unittest.TestCase):
                 self.assertLessEqual(b['upper'],b['edges']-s['packing_lower_bound'])
                 for cert in s['certificates']:
                     self.assertFalse(nx.check_planarity(nx.Graph(cert['edges']))[0])
+    def test_hitting_set_exact_and_bruteforce(self):
+        from hitting_set import solve_hitting_set
+        # Triangle of constraints: packing=1, minimum cover=2.
+        a,b,c=('1','2'),('1','3'),('2','3')
+        rows=[{a,b},{b,c},{a,c}]
+        r=solve_hitting_set(rows,time.monotonic()+2)
+        self.assertTrue(r['optimal'])
+        self.assertEqual(r['lower_bound'],2)
+        self.assertEqual(r['upper_bound'],2)
+        for seed in range(12):
+            import random
+            rng=random.Random(seed)
+            universe=[('x',str(i)) for i in range(6)]
+            rows=[set(rng.sample(universe,rng.randint(1,4))) for _ in range(8)]
+            opt=next(k for k in range(7) if any(all(w.intersection(c) for w in rows) for c in itertools.combinations(universe,k)))
+            r=solve_hitting_set(rows,time.monotonic()+2)
+            self.assertTrue(r['optimal'])
+            self.assertEqual(r['lower_bound'],opt)
+            self.assertEqual(r['upper_bound'],opt)
+            self.assertTrue(all(w.intersection(r['removed']) for w in rows))
+    def test_hitting_set_budget_and_validation(self):
+        from hitting_set import solve_hitting_set
+        a,b,c=('1','2'),('1','3'),('2','3')
+        rows=[{a,b},{b,c},{a,c}]
+        for deadline,cap in ((time.monotonic()-1,5000),(time.monotonic()+2,0)):
+            r=solve_hitting_set(rows,deadline,max_states=cap)
+            self.assertFalse(r['optimal'])
+            self.assertEqual(r['lower_bound'],1)
+            self.assertTrue(all(w.intersection(r['removed']) for w in rows))
+        with self.assertRaises(ValueError): solve_hitting_set(rows,time.monotonic()+1,incumbent={a})
+        with self.assertRaises(ValueError): solve_hitting_set([set()],time.monotonic()+1)
+        self.assertTrue(solve_hitting_set([],time.monotonic()-1)['optimal'])
+    def test_hitting_set_constraint_generation(self):
+        from hitting_set import repair_with_hitting_set
+        g=ornek('K6'); E=es(g)
+        pool=ConflictHypergraph(E)
+        pool.add(es(g.subgraph(['1','2','3','4','5'])),'test')
+        incumbent=es(nx.minimum_spanning_tree(g))
+        def check(F,witness=False):
+            ok,c=nx.check_planarity(graph(g,F),counterexample=witness)
+            return ok,es(c) if not ok and witness else frozenset()
+        best,lower,records=repair_with_hitting_set(pool,E,incumbent,time.monotonic()+4,check,max_rounds=8)
+        self.assertTrue(records)
+        self.assertTrue(records[0]['pool_optimal'])
+        self.assertFalse(records[0]['candidate_planar']) # 14 edges on six vertices
+        self.assertGreater(records[0]['new_certificates'],0)
+        self.assertTrue(check(best)[0])
+        self.assertGreaterEqual(len(best),len(incumbent))
+        self.assertLessEqual(lower,3) # K6 optimum deletes exactly 3
+        self.assertGreaterEqual(lower,1)
+        self.assertEqual([r['incumbent_kept'] for r in records],sorted(r['incumbent_kept'] for r in records))
+    def test_hitting_set_disabled_and_bounds(self):
+        g=nx.relabel_nodes(nx.gnp_random_graph(12,.5,seed=4),str)
+        for disabled in ((),('hitting_set',)):
+            h,r=optimize(g,time.monotonic()+1,12,strategy='balanced',reuse=False,disabled=disabled)
+            self.verify(g,h,r)
+            for b in r['blocks']:
+                if disabled: self.assertFalse(b['hitting_set'])
+                for row in b['hitting_set']:
+                    self.assertLessEqual(b['upper'],b['edges']-row['deletion_lower_bound'])
+                    self.assertGreaterEqual(b['kept'],row['incumbent_kept'])
 if __name__=='__main__': unittest.main(verbosity=2)
