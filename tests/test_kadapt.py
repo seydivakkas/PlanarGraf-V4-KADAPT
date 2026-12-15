@@ -298,4 +298,70 @@ class KAdaptTest(unittest.TestCase):
                      iterations=15,reuse=False,custom_hybrid={'stage1':'greedy','refine_ops':['guided_delta'],'use_global_ilp':False}))
         self.assertTrue(r['geometry_verified'])
         self.assertIn('guided_delta',r['research']['config']['refine_ops'])
+    def test_multi_exchange_real_k5(self):
+        from coklu_kenar_degisim import multi_edge_exchange
+        import random
+        g=ornek('K5'); E=es(g); pool=ConflictHypergraph(E)
+        pool.add(E,'test')
+        # Eight-edge planar subgraph: adding both missing edges creates K5.
+        initial=set(E)-{('1','2'),('1','3')}
+        self.assertTrue(nx.check_planarity(graph(g,initial))[0])
+        calls=[]
+        def check(F,witness=False):
+            calls.append(frozenset(F))
+            ok,c=nx.check_planarity(graph(g,F),counterexample=witness)
+            return ok,es(c) if not ok and witness else frozenset()
+        best,r=multi_edge_exchange(E,initial,pool,time.monotonic()+3,check,
+                                   random.Random(42),bound=lambda:9)
+        self.assertEqual(len(best),9)
+        self.assertTrue(nx.check_planarity(graph(g,best))[0])
+        self.assertEqual(r['gain'],1)
+        self.assertGreater(r['branches'],0)
+        self.assertEqual(r['requests'],len(calls))
+        self.assertEqual(len(r['trace'][0]['added']),2)
+        self.assertEqual(len(r['trace'][0]['removed']),1)
+        self.assertEqual(r['trace'][0]['gain'],1)
+    def test_multi_exchange_limits_and_adaptation(self):
+        from coklu_kenar_degisim import multi_edge_exchange
+        import random
+        g=ornek('K6'); E=es(g); pool=ConflictHypergraph(E)
+        initial=set(es(nx.minimum_spanning_tree(g)))
+        def forbidden(*args): self.fail('Unexpected oracle call')
+        for deadline,cap in ((time.monotonic()-1,80),(time.monotonic()+1,0)):
+            best,r=multi_edge_exchange(E,initial,pool,deadline,forbidden,
+                                       random.Random(42),max_requests=cap)
+            self.assertEqual(best,initial)
+            self.assertEqual(r['requests'],0)
+        def check(F,witness=False):
+            ok,c=nx.check_planarity(graph(g,F),counterexample=witness)
+            return ok,es(c) if not ok and witness else frozenset()
+        best,r=multi_edge_exchange(E,initial,pool,time.monotonic()+3,check,
+                                   random.Random(42),max_requests=20)
+        self.assertTrue(nx.check_planarity(graph(g,best))[0])
+        self.assertGreaterEqual(len(best),len(initial))
+        self.assertLessEqual(r['requests'],20)
+        self.assertEqual([x['kept'] for x in r['trace']],sorted(x['kept'] for x in r['trace']))
+        for x in r['trace']:
+            self.assertGreaterEqual(x['width'],2)
+            self.assertLessEqual(x['width'],4)
+            if x['gain']:
+                self.assertLess(len(x['removed']),len(x['added']))
+                self.assertEqual(x['next_width'],2)
+    def test_multi_exchange_ablation_and_api(self):
+        g=nx.relabel_nodes(nx.gnp_random_graph(12,.5,seed=4),str)
+        for disabled in ((),('multi_exchange',)):
+            h,r=optimize(g,time.monotonic()+1,12,strategy='balanced',reuse=False,disabled=disabled)
+            self.verify(g,h,r)
+            for b in r['blocks']:
+                if disabled: self.assertFalse(b['multi_exchange'])
+                for row in b['multi_exchange']:
+                    self.assertGreaterEqual(row['kept'],row['initial_kept'])
+                    self.assertGreaterEqual(b['kept'],row['kept'])
+                    self.assertLessEqual(row['planarity_calls'],row['requests'])
+        k=ornek('K6')
+        r=solve(dict(nodes=list(k),edges=list(k.edges),mode='custom_hybrid',
+                     budget=2,iterations=15,reuse=False,
+                     custom_hybrid={'stage1':'greedy','refine_ops':['multi_exchange'],'use_global_ilp':False}))
+        self.assertTrue(r['geometry_verified'])
+        self.assertIn('multi_exchange',r['research']['config']['refine_ops'])
 if __name__=='__main__': unittest.main(verbosity=2)
