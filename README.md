@@ -186,3 +186,8 @@ python benchmarks/benchmark_kadapt.py
 Bu proje **Özel Lisans — Tüm Hakları Saklıdır** kapsamındadır. Ayrıntılı şartlar için [LICENSE](LICENSE) dosyasına bakınız.
 
 Telif Hakkı (c) 2026 **Seydi Eryılmaz** ([@seydivakkas](https://github.com/seydivakkas)). Yazarın açık yazılı izni olmaksızın kopyalanamaz, çoğaltılamaz, değiştirilemez veya dağıtılamaz.
+
+
+### R02 — Multi-Baseline Safe-Fallback
+
+K-ADAPT, düzlemsel olmayan her blokta kalan yumuşak arama bütçesinin en çok %45'ini başlangıç portföyüne ayırır. Kuratowski Greedy, LDT+, ΔSearch uyarlaması ve tohumlu çoklu başlangıç adayları sırayla denenir; optimumluk sınırına ulaşılırsa veya süre biterse kalan adaylar çalıştırılmaz. Her adayın düğüm/kenar geçerliliği ve planarlığı denetlenir, en iyi geçerli aday korunur. `research.baseline_lower_bound`, `baseline_gain` ve blok başına `baseline_candidates` alanları kararları açıklar. Bu güvence yalnızca gerçekten üretilmiş blok adayları içindir; eşit süreyle bağımsız tam-graf algoritmalarını geçme garantisi değildir. `disabled: ['baselines']` portföyü ablation için kapatır. Özel hibrit motorunun sonraki iyileştirme/ILP aşamalarında portföy yeniden çalıştırılmaz.

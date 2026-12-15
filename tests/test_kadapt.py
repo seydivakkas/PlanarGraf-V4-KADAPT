@@ -6,7 +6,7 @@ if str(ROOT) not in sys.path:
 
 import unittest,time,itertools,math
 import networkx as nx
-from kadapt import optimize,clear_cache,es
+from kadapt import optimize,clear_cache,es,baseline_portfolio,graph
 from algoritma import ornek,ORNEKLER,geometrik_kontrol,duzlem_konum
 from sunucu import solve
 
@@ -74,4 +74,42 @@ class KAdaptTest(unittest.TestCase):
             solve(dict(nodes=list(g),edges=list(g.edges),mode='custom_hybrid',custom_hybrid={'stage1':'unknown'}))
         with self.assertRaises(ValueError):
             solve(dict(nodes=list(g),edges=list(g.edges),mode='custom_hybrid',custom_hybrid={'stage1':'delta','refine_ops':['bogus']}))
+    def test_baseline_portfolio_safety(self):
+        from collections import Counter
+        import random
+        g=ornek('K6'); fallback=set(es(nx.minimum_spanning_tree(g)))
+        def check(edges,witness=False):
+            ok,c=nx.check_planarity(graph(g,edges),counterexample=witness)
+            return ok,es(c) if not ok and witness else frozenset()
+        best,records=baseline_portfolio(g,fallback,time.monotonic()+4,12,random.Random(42),check,lambda:len(g.edges)+1,Counter())
+        self.assertEqual([r['name'] for r in records],['greedy','ldt','delta','multistart'])
+        self.assertTrue(all(r['valid'] for r in records))
+        self.assertTrue(check(best)[0])
+        self.assertTrue(best<=es(g))
+        self.assertGreaterEqual(len(best),max([len(fallback)]+[r['kept'] for r in records]))
+        incumbents=[len(fallback)]+[r['incumbent_kept'] for r in records]
+        self.assertEqual(incumbents,sorted(incumbents))
+    def test_baseline_no_time_or_disabled(self):
+        for disabled in ((),('baselines',)):
+            g=ornek('K6')
+            deadline=time.monotonic()-1 if not disabled else time.monotonic()+1
+            h,r=optimize(g,deadline,10,strategy='fast',reuse=False,disabled=disabled)
+            self.verify(g,h,r)
+            self.assertTrue(all(not b['baseline_candidates'] for b in r['blocks']))
+            self.assertGreaterEqual(len(h.edges),r['baseline_lower_bound'])
+    def test_baseline_integration(self):
+        for name in ('K5','K3,3','K6','K5 + K3,3','Küp (planar)'):
+            g=ornek(name)
+            h,r=optimize(g,time.monotonic()+2,20,strategy='fast',reuse=False)
+            self.verify(g,h,r)
+            self.assertEqual(r['baseline_lower_bound'],sum(b['baseline_kept'] for b in r['blocks']))
+            self.assertGreaterEqual(len(h.edges),r['baseline_lower_bound'])
+            self.assertEqual(r['baseline_gain'],len(h.edges)-r['baseline_lower_bound'])
+            for b in r['blocks']:
+                self.assertGreaterEqual(b['kept'],b['baseline_kept'])
+                for c in b['baseline_candidates']:
+                    if c['valid']: self.assertGreaterEqual(b['kept'],c['kept'])
+            if nx.check_planarity(g)[0]:
+                self.assertEqual(len(h.edges),len(g.edges))
+                self.assertTrue(all(not b['baseline_candidates'] for b in r['blocks']))
 if __name__=='__main__': unittest.main(verbosity=2)

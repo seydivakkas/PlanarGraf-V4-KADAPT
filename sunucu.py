@@ -94,7 +94,7 @@ def run_custom_hybrid(g, start, budget, iterations, cfg, reuse_default=True):
     # Stage 2: User-selected adaptive refinement operators (warm-started from Stage 1)
     if run_stage2 and time.monotonic()<d2 and (best_bound is None or h.number_of_edges()<best_bound):
         t2=time.monotonic(); prev=h.number_of_edges()
-        dis2=[op for op in CUSTOM_REFINE_OPS if op not in refine_ops]+['global_ilp']
+        dis2=[op for op in CUSTOM_REFINE_OPS if op not in refine_ops]+['global_ilp','baselines']
         h2,r2=kadapt_optimize(g,d2,max(1,iterations),strategy='balanced',seed=seed,reuse=reuse,disabled=dis2,warm_edges=h.edges)
         if nx.check_planarity(h2)[0] and h2.number_of_edges()>=h.number_of_edges(): h=h2
         total_rounds+=sum(x['calls'] for x in r2['operators'].values()); merge_kadapt(r2)
@@ -102,7 +102,7 @@ def run_custom_hybrid(g, start, budget, iterations, cfg, reuse_default=True):
     # Stage 3: Optional Global Block ILP for optimality proof
     if use_global_ilp and time.monotonic()<d3 and (best_bound is None or h.number_of_edges()<best_bound):
         t3=time.monotonic(); prev=h.number_of_edges()
-        dis3=['batch','exchange','destroy_repair','ldt','local_ilp']+[op for op in ('memory','cache','incremental') if op not in refine_ops]
+        dis3=['batch','exchange','destroy_repair','ldt','local_ilp','baselines']+[op for op in ('memory','cache','incremental') if op not in refine_ops]
         h3,r3=kadapt_optimize(g,d3,max(1,min(10,iterations or 1)),strategy='exact',seed=seed,reuse=reuse,disabled=dis3,warm_edges=h.edges)
         if nx.check_planarity(h3)[0] and h3.number_of_edges()>=h.number_of_edges(): h=h3
         total_rounds+=sum(x['calls'] for x in r3['operators'].values()); merge_kadapt(r3)
