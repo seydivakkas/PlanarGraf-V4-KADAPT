@@ -364,4 +364,77 @@ class KAdaptTest(unittest.TestCase):
                      custom_hybrid={'stage1':'greedy','refine_ops':['multi_exchange'],'use_global_ilp':False}))
         self.assertTrue(r['geometry_verified'])
         self.assertIn('multi_exchange',r['research']['config']['refine_ops'])
+    def test_conflict_ilp_region_selection(self):
+        from engel_ilp import select_region
+        g=ornek('K6'); E=es(g); pool=ConflictHypergraph(E)
+        w1=es(g.subgraph(['1','2','3','4','5']))
+        w2=es(g.subgraph(['1','2','3','4','6']))
+        pool.add(w1,'test'); pool.add(w2,'test')
+        base=E-{('1','2'),('1','3'),('5','6')}
+        region=select_region(E,base,pool,max_edges=5)
+        self.assertEqual(len(region),5)
+        self.assertIn(('1','2'),region)
+        self.assertTrue(region<=E)
+        self.assertEqual(region,select_region(E,base,pool,max_edges=5))
+        self.assertEqual(select_region(E,base,pool,max_edges=1,offset=1),frozenset({('1','3')}))
+        self.assertFalse(select_region(E,E,pool))
+    def test_conflict_ilp_real_k5_and_fixed_edges(self):
+        from engel_ilp import repair_region
+        g=ornek('K5'); E=es(g); pool=ConflictHypergraph(E)
+        pool.add(E,'test')
+        base=E-{('1','2'),('1','3')}
+        calls=[]
+        def check(F,witness=False):
+            calls.append(frozenset(F))
+            ok,c=nx.check_planarity(graph(g,F),counterexample=witness)
+            return ok,es(c) if not ok and witness else frozenset()
+        best,r=repair_region(E,base,pool,time.monotonic()+5,check,9,max_edges=10)
+        self.assertEqual(len(best),9)
+        self.assertEqual(r['gain'],1)
+        self.assertEqual(r['requests'],len(calls))
+        self.assertTrue(nx.check_planarity(graph(g,best))[0])
+        # Restricted case: outside region is fixed for every candidate.
+        calls.clear()
+        best,r=repair_region(E,base,pool,time.monotonic()+5,check,9,max_edges=3)
+        region=frozenset(map(tuple,r['region']))
+        self.assertEqual(best-region,base-region)
+        self.assertTrue(all(c-region==base-region for c in calls))
+        self.assertLessEqual(r['region_edges'],3)
+    def test_conflict_ilp_new_cuts_and_timeout(self):
+        from engel_ilp import repair_region
+        g=ornek('K6'); E=es(g); pool=ConflictHypergraph(E)
+        pool.add(es(g.subgraph(['1','2','3','4','5'])),'test')
+        base=es(nx.minimum_spanning_tree(g))
+        def check(F,witness=False):
+            ok,c=nx.check_planarity(graph(g,F),counterexample=witness)
+            return ok,es(c) if not ok and witness else frozenset()
+        best,r=repair_region(E,base,pool,time.monotonic()+5,check,15,max_rounds=4)
+        self.assertTrue(r['rounds'])
+        self.assertFalse(r['rounds'][0]['candidate_planar'])
+        self.assertGreater(r['new_certificates'],0)
+        self.assertTrue(nx.check_planarity(graph(g,best))[0])
+        self.assertGreaterEqual(len(best),len(base))
+        def forbidden(*args): self.fail('Unexpected oracle call')
+        best,r=repair_region(E,base,pool,time.monotonic()-1,forbidden,15)
+        self.assertEqual(best,set(base))
+        self.assertEqual(r['milp_calls'],0)
+        self.assertEqual(r['stop_reason'],'deadline')
+    def test_conflict_ilp_api_and_ablation(self):
+        g=nx.relabel_nodes(nx.gnp_random_graph(12,.5,seed=4),str)
+        for disabled in ((),('local_ilp',)):
+            h,r=optimize(g,time.monotonic()+1,12,strategy='balanced',reuse=False,disabled=disabled)
+            self.verify(g,h,r)
+            for b in r['blocks']:
+                if disabled: self.assertFalse(b['local_ilp'])
+                for row in b['local_ilp']:
+                    self.assertGreaterEqual(b['kept'],row['kept'])
+                    self.assertGreaterEqual(row['kept'],row['initial_kept'])
+                    self.assertLessEqual(row['region_edges'],30)
+                    self.assertLessEqual(row['planarity_calls'],row['requests'])
+        k=ornek('K6')
+        r=solve(dict(nodes=list(k),edges=list(k.edges),mode='custom_hybrid',
+                     budget=2,iterations=15,reuse=False,
+                     custom_hybrid={'stage1':'greedy','refine_ops':['local_ilp'],'use_global_ilp':False}))
+        self.assertTrue(r['geometry_verified'])
+        self.assertIn('local_ilp',r['research']['config']['refine_ops'])
 if __name__=='__main__': unittest.main(verbosity=2)
