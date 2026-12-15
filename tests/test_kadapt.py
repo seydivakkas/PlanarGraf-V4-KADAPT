@@ -233,4 +233,69 @@ class KAdaptTest(unittest.TestCase):
                 for row in b['hitting_set']:
                     self.assertLessEqual(b['upper'],b['edges']-row['deletion_lower_bound'])
                     self.assertGreaterEqual(b['kept'],row['incumbent_kept'])
+    def test_guided_delta_real_conflict_split(self):
+        from engel_delta import guided_delta
+        import random
+        g=ornek('K6'); E=es(g); pool=ConflictHypergraph(E)
+        pool.add(es(g.subgraph(['1','2','3','4','5'])),'test')
+        initial=es(nx.minimum_spanning_tree(g))
+        actual=[]
+        def check(F,witness=False):
+            self.assertTrue(set(F)<=E)
+            actual.append(frozenset(F))
+            ok,c=nx.check_planarity(graph(g,F),counterexample=witness)
+            return ok,es(c) if not ok and witness else frozenset()
+        best,r=guided_delta(E,initial,pool,time.monotonic()+5,check,random.Random(42),max_requests=80)
+        self.assertEqual(r['requests'],len(actual))
+        self.assertEqual(r['accepted_groups']+r['rejected_groups'],r['requests'])
+        self.assertGreater(r['conflict_splits'],0)
+        self.assertTrue(nx.check_planarity(graph(g,best))[0])
+        self.assertGreaterEqual(len(best),len(initial))
+        self.assertLessEqual(len(best),12)
+        self.assertEqual(r['gain'],len(best)-len(initial))
+        seq=[x['best_kept'] for x in r['trace']]
+        self.assertEqual(seq,sorted(seq))
+    def test_guided_delta_limits_and_safe_incumbent(self):
+        from engel_delta import guided_delta
+        import random
+        g=ornek('K6'); E=es(g); initial=es(nx.minimum_spanning_tree(g))
+        pool=ConflictHypergraph(E)
+        def forbidden(*args): self.fail('Oracle should not be called')
+        for deadline,cap in ((time.monotonic()-1,80),(time.monotonic()+2,0)):
+            best,r=guided_delta(E,initial,pool,deadline,forbidden,random.Random(42),max_requests=cap)
+            self.assertEqual(best,set(initial))
+            self.assertEqual(r['requests'],0)
+        with self.assertRaises(ValueError):
+            guided_delta(E,{('x','y')},pool,time.monotonic()+1,forbidden,random.Random(42))
+    def test_guided_delta_partition_and_priority(self):
+        from engel_delta import _split,_priority
+        g=ornek('K6'); E=es(g); pool=ConflictHypergraph(E)
+        w=es(g.subgraph(['1','2','3','4','5']))
+        pool.add(w,'test')
+        a,b=sorted(w)[:2]; current=set(w)-{a,b}
+        group={a,b,('1','6')}
+        parts,guided=_split(pool,current,group,w)
+        self.assertTrue(guided)
+        self.assertEqual(set.union(*parts),group)
+        self.assertFalse(parts[0]&parts[1])
+        self.assertEqual(len(parts[1]),1)
+        self.assertTrue(parts[1]<=w)
+        self.assertLess(_priority(pool,current,{('1','6')},set()),
+                        _priority(pool,current,{a,b},set()))
+    def test_guided_delta_ablation_and_api(self):
+        g=nx.relabel_nodes(nx.gnp_random_graph(12,.5,seed=4),str)
+        for disabled in ((),('guided_delta',)):
+            h,r=optimize(g,time.monotonic()+1,12,strategy='balanced',reuse=False,disabled=disabled)
+            self.verify(g,h,r)
+            for b in r['blocks']:
+                if disabled: self.assertFalse(b['guided_delta'])
+                for row in b['guided_delta']:
+                    self.assertGreaterEqual(row['kept'],row['initial_kept'])
+                    self.assertGreaterEqual(b['kept'],row['kept'])
+                    self.assertLessEqual(row['planarity_calls'],row['requests'])
+        k=ornek('K6')
+        r=solve(dict(nodes=list(k),edges=list(k.edges),mode='custom_hybrid',budget=2,
+                     iterations=15,reuse=False,custom_hybrid={'stage1':'greedy','refine_ops':['guided_delta'],'use_global_ilp':False}))
+        self.assertTrue(r['geometry_verified'])
+        self.assertIn('guided_delta',r['research']['config']['refine_ops'])
 if __name__=='__main__': unittest.main(verbosity=2)
