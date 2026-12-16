@@ -42,6 +42,12 @@ class AcademicBenchmarkTest(unittest.TestCase):
             m=json.loads((out/'manifest.json').read_text())
             self.assertEqual(m['datasets'][0]['name'],'K5')
             self.assertTrue((out/'paired_statistics.json').exists())
+            from benchmarks.audit_results import audit
+            self.assertEqual(audit(out),2)
+            rows=[json.loads(l) for l in (out/'runs.jsonl').read_text().splitlines()]
+            rows[0]['kept_edges']=[]
+            (out/'runs.jsonl').write_text('\n'.join(json.dumps(r) for r in rows)+'\n')
+            with self.assertRaises(ValueError): audit(out)
 
 
 if __name__=='__main__': unittest.main()

@@ -5,6 +5,8 @@ import networkx as nx
 from algoritma import *
 from arastirma import ldt, delta, balancers
 from kadapt import optimize as kadapt_optimize
+from surum import VERSION
+
 ROOT=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent))
 
 CUSTOM_STAGE1=('kadapt_fast','greedy','ldt','delta','local')
@@ -242,13 +244,14 @@ def solve(data):
             if s<best and not geometrik_kontrol(h,p): pos=p; best=s
     issues=geometrik_kontrol(h,pos)
     if issues: raise RuntimeError('Geometri doğrulanamadı: '+str(issues[:3]))
-    return {**r,'steps':steps,'restored':[],'removed':sorted(set(kenar(*e) for e in g.edges)-final),'final_edges':sorted(final),'positions':pos,'crossings':0,'status':status,'bound':bound,'rounds':rounds,'elapsed':round(time.monotonic()-start,4),'score_before':round(before,3),'score_after':round(best,3),'mode':mode,'geometry_verified':True,'research':research,'drawing_research':drawing}
+    return {**r,'app_version':VERSION,'steps':steps,'restored':[],'removed':sorted(set(kenar(*e) for e in g.edges)-final),'final_edges':sorted(final),'positions':pos,'crossings':0,'status':status,'bound':bound,'rounds':rounds,'elapsed':round(time.monotonic()-start,4),'score_before':round(before,3),'score_after':round(best,3),'mode':mode,'geometry_verified':True,'research':research,'drawing_research':drawing}
 
 class Handler(BaseHTTPRequestHandler):
     def send(self,body,typ,status=200):
         self.send_response(status); self.send_header('Content-Type',typ); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
     def do_GET(self):
         if self.path=='/': self.send((ROOT/'index.html').read_bytes(),'text/html; charset=utf-8')
+        elif self.path=='/api/version': self.send(json.dumps({'version':VERSION}).encode(),'application/json; charset=utf-8')
         elif self.path=='/favicon.ico': self.send(b'','image/x-icon',204)
         else: self.send(b'Not found','text/plain',404)
     def do_POST(self):

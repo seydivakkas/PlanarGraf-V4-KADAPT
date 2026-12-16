@@ -1,0 +1,38 @@
+name: V5 benchmark audit
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      full:
+        description: "Full 3825-run protocol instead of release smoke"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  audit:
+    name: V5 benchmark evidence
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements.txt
+      - name: Release benchmark (all graph families and switches)
+        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.full }}
+        run: python benchmarks/academic_benchmark.py --output results/v5 --seeds 0,1 --budgets 0.25
+      - name: Full research protocol
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.full }}
+        run: python benchmarks/academic_benchmark.py --output results/v5 --incremental
+      - run: python benchmarks/audit_results.py results/v5
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v5-benchmark-evidence
+          path: results/v5/
+          if-no-files-found: error

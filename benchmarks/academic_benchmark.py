@@ -114,7 +114,7 @@ def trial(g,mode,seed,budget,iterations,reuse=False):
             'milp_calls':counters.get('milp_calls',0),
             'certificates':counters.get('certificates',0),
             'optimal_blocks_reused':counters.get('optimal_blocks_reused',0),
-            'valid':True,'kept_sha256':hashlib.sha256(json.dumps(sorted(kept)).encode()).hexdigest()}
+            'valid':True,'kept_edges':[list(e) for e in sorted(kept)],'kept_sha256':hashlib.sha256(json.dumps(sorted(kept)).encode()).hexdigest()}
 
 
 def execute(rows,modes,seeds,budgets,iterations,emit,order_seed=2026):
