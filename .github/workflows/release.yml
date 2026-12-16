@@ -1,135 +1,84 @@
 name: Windows Release
-
 on:
+  pull_request:
+    branches: [main]
   push:
-    tags:
-      - "v*"
+    branches: [main]
+    tags: ["v*"]
   workflow_dispatch:
-    inputs:
-      tag:
-        description: "Release tag (örn. v4.1.0)"
-        required: true
-        default: "v4.1.0"
-
 permissions:
-  contents: write
-
+  contents: read
 jobs:
   build-windows:
-    name: Build Windows x64 Release
+    name: Windows V5 package acceptance
     runs-on: windows-latest
+    timeout-minutes: 25
     env:
       PYTHONUTF8: "1"
-
     steps:
-      - name: Depoyu indir
-        uses: actions/checkout@v4
-
-      - name: Python 3.12 kur
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
-
-      - name: Bağımlılıkları ve PyInstaller'ı kur
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt pyinstaller
-
-      - name: Test paketini doğrula
-        run: python -m unittest discover -s tests -v
-
-      - name: Tag adını belirle
-        id: meta
+      - run: python -m pip install -r requirements.txt pyinstaller
+      - run: python -m unittest discover -s tests -v
+      - name: Version and tag check
         shell: pwsh
         run: |
-          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
-          "tag=$tag" >> $env:GITHUB_OUTPUT
-
-      - name: Windows bağımsız (.exe) derle
+          $version = python -c "from surum import VERSION; print(VERSION)"
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") { throw "Tag and source version mismatch" }
+          "VERSION=$version" >> $env:GITHUB_ENV
+      - name: Build standalone EXE
         shell: pwsh
         run: |
-          $tag = "${{ steps.meta.outputs.tag }}"
           pyinstaller --noconfirm --clean --onefile --console `
-            --name "PlanarGraf-$tag-Windows-x64" `
+            --name "PlanarGraf-v$env:VERSION-Windows-x64" `
             --add-data "index.html;." `
             --collect-submodules scipy.optimize `
             --collect-data scipy.optimize `
             sunucu.py
-
-      - name: Derlenen .exe dosyasını canlı doğrula
+      - name: Execute actual EXE
+        shell: pwsh
+        run: python tests/release_smoke.py --exe "dist/PlanarGraf-v$env:VERSION-Windows-x64.exe"
+      - name: Portable ZIP and checksums
         shell: pwsh
         run: |
-          $exe = "dist\PlanarGraf-${{ steps.meta.outputs.tag }}-Windows-x64.exe"
-          python -c @"
-          import json, subprocess, sys, time, urllib.request
-          proc = subprocess.Popen([r'$exe', '--no-browser'])
-          try:
-              for _ in range(60):
-                  try:
-                      with urllib.request.urlopen('http://127.0.0.1:8765/', timeout=2) as r:
-                          assert r.status == 200 and 'PlanarGraf' in r.read().decode('utf-8')
-                          break
-                  except Exception:
-                      time.sleep(0.3)
-              else:
-                  raise RuntimeError('EXE sunucu zamaninda baslamadi')
-              with urllib.request.urlopen('http://127.0.0.1:8765/favicon.ico', timeout=2) as rf:
-                  assert rf.status == 204
-              payload = json.dumps({
-                  'nodes': ['1','2','3','4','5','6'],
-                  'edges': [[str(i),str(j)] for i in range(1,7) for j in range(i+1,7)],
-                  'mode': 'custom_hybrid', 'budget': 3, 'iterations': 20, 'reuse': False,
-                  'custom_hybrid': {'name': 'Release Test', 'stage1': 'delta', 'refine_ops': ['memory','cache','batch','exchange'], 'use_global_ilp': True, 'ilp_share': 40}
-              }).encode('utf-8')
-              req = urllib.request.Request('http://127.0.0.1:8765/api/solve', data=payload, headers={'Content-Type':'application/json'}, method='POST')
-              with urllib.request.urlopen(req, timeout=15) as r:
-                  d = json.loads(r.read().decode('utf-8'))
-                  assert r.status == 200 and d['crossings'] == 0 and d['geometry_verified'] is True and len(d['final_edges']) == 12
-                  print('WINDOWS EXE SMOKE TEST PASS:', d['status'])
-          finally:
-              proc.terminate()
-              proc.wait(timeout=5)
-          "@
-
-      - name: Windows taşınabilir (.zip) ve SHA256SUMS oluştur
-        shell: pwsh
-        run: |
-          $tag = "${{ steps.meta.outputs.tag }}"
-          $stage = "release_dist\PlanarGraf-$tag-Windows-Portable"
+          $stage = "release_dist/PlanarGraf-v$env:VERSION-Windows-Portable"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item algoritma.py, arastirma.py, engel_hipergrafi.py, hitting_set.py, engel_delta.py, coklu_kenar_degisim.py, engel_ilp.py, adaptif_kontrolcu.py, optimalite.py, artimli_optimizasyon.py, kadapt.py, sunucu.py, index.html, baslat.bat, requirements.txt, README.md, CHANGELOG.md, LICENSE -Destination $stage
-          Copy-Item docs -Destination "$stage\docs" -Recurse
-          Copy-Item benchmarks -Destination "$stage\benchmarks" -Recurse
-          $zip = "dist\PlanarGraf-$tag-Windows-Portable.zip"
+          Copy-Item algoritma.py, arastirma.py, engel_hipergrafi.py, hitting_set.py, engel_delta.py, coklu_kenar_degisim.py, engel_ilp.py, adaptif_kontrolcu.py, optimalite.py, artimli_optimizasyon.py, kadapt.py, surum.py, sunucu.py, index.html, baslat.bat, requirements.txt, README.md, CHANGELOG.md, LICENSE -Destination $stage
+          Copy-Item docs, benchmarks -Destination $stage -Recurse
+          $zip = "dist/PlanarGraf-v$env:VERSION-Windows-Portable.zip"
           Compress-Archive -Path $stage -DestinationPath $zip -Force
-          $exe = "dist\PlanarGraf-$tag-Windows-x64.exe"
-          $hashes = @($exe, $zip) | ForEach-Object {
-              $h = (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower()
-              "$h  $(Split-Path $_ -Leaf)"
-          }
-          $hashes | Out-File -FilePath "dist\SHA256SUMS.txt" -Encoding ascii
-
-      - name: GitHub Release yayınla
-        uses: softprops/action-gh-release@v2
+          Expand-Archive -Path $zip -DestinationPath verified_portable
+          python tests/release_smoke.py --source "verified_portable/PlanarGraf-v$env:VERSION-Windows-Portable/sunucu.py"
+          if ($LASTEXITCODE -ne 0) { throw "Portable test failed" }
+          $hashes = Get-ChildItem dist -File | ForEach-Object { "$( (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower() )  $($_.Name)" }
+          $hashes | Out-File -FilePath "dist/SHA256SUMS.txt" -Encoding ascii
+      - uses: actions/upload-artifact@v4
         with:
-          tag_name: ${{ steps.meta.outputs.tag }}
-          name: "PlanarGraf ${{ steps.meta.outputs.tag }} — Windows Release"
-          body: |
-            ## PlanarGraf ${{ steps.meta.outputs.tag }} (K-ADAPT + Dinamik Özel Hibrit)
-
-            ### İndirilebilir Windows Paketleri
-            - **`PlanarGraf-${{ steps.meta.outputs.tag }}-Windows-x64.exe`** — Python kurulumu gerektirmeyen tek dosyalık bağımsız Windows uygulaması. Çift tıkladığınızda yerel sunucu (`http://127.0.0.1:8765`) başlar ve tarayıcı otomatik açılır.
-            - **`PlanarGraf-${{ steps.meta.outputs.tag }}-Windows-Portable.zip`** — Python 3.11+ kurulu sistemler için `baslat.bat`, kaynak kodlar ve teknik dokümantasyon paketi.
-            - **`SHA256SUMS.txt`** — Dosya bütünlüğü doğrulama özetleri.
-
-            ### Öne Çıkan Özellikler
-            - **K-ADAPT V4**: Blok ayrıştırma, Kuratowski engel belleği, adaptif operatör seçimi ve global üst sınır kanıtı.
-            - **✦ Özel Hibrit Yöntemim**: 3 aşamalı dinamik hibrit oluşturucu, hazır şablonlar, `localStorage` kayıt ve 9 motorluk soğuk karşılaştırma.
-            - **Bağımsız Tam Sayı Geometrik Doğrulama**: Tüm çizimlerde 0 kesişim garantisi.
-
-            > **Lisans:** Özel Lisans — Tüm Hakları Saklıdır (Telif Hakkı © 2026 Seydi Eryılmaz `@seydivakkas`).
+          name: windows-v5-package
+          path: |
+            dist/*.exe
+            dist/*.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build-windows
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-v5-package
+          path: dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: PlanarGraf V5 — Windows
+          draft: true
           files: |
-            dist/PlanarGraf-${{ steps.meta.outputs.tag }}-Windows-x64.exe
-            dist/PlanarGraf-${{ steps.meta.outputs.tag }}-Windows-Portable.zip
+            dist/*.exe
+            dist/*.zip
             dist/SHA256SUMS.txt

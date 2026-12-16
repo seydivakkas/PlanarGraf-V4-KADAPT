@@ -1,5 +1,11 @@
 # Değişiklik Günlüğü (Changelog)
 
+## [5.0.0] — Sürüm adayı (henüz yayımlanmadı)
+- R01–R10: bütçe ve doğruluk, başlangıç portföyü, ortak Kuratowski hipergrafı, hitting set, conflict-guided delta, çoklu değişim, bölgesel ILP, maliyet duyarlı kontrolcü, global sınırlar ve artımlı blok kullanımı.
+- R11: araştırma laboratuvarı, sabit deney ayarları, gerçek Chromium kabulü.
+- R12: çoklu seed/bütçe, gerçek ağlar, ablation ve eşleştirilmiş istatistikler.
+- R13: kısa bütçe başlangıç sırası düzeltmesi, API sürüm bilgisi, gerçek benchmark çıktı denetimi, PR üzerinde Windows EXE ve taşınabilir paket kabulü. Tam performans üstünlüğü iddiası yok.
+
 ## [4.1.0] — Dinamik Özel Hibrit Yöntemim
 ### Eklenenler
 - **Dinamik `custom_hybrid` Motoru (`sunucu.py`, `kadapt.py`)**:

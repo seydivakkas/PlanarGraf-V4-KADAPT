@@ -25,6 +25,6 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo PlanarGraf V4 sunucusu baslatiliyor...
+echo PlanarGraf V5 sunucusu baslatiliyor...
 %PYTHON_CMD% sunucu.py
 pause

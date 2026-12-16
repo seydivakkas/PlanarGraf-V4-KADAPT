@@ -1,17 +1,17 @@
-# PlanarGraf V4 — K-ADAPT
+# PlanarGraf V5 — K-ADAPT
 
 **Kuratowski Rehberli Adaptif Hibrit Düzlemselleştirme ve Graf Analiz Laboratuvarı**
 
 [![Lisans](https://img.shields.io/badge/license-All%20Rights%20Reserved-red?style=flat-square)](LICENSE)
-![Sürüm](https://img.shields.io/badge/version-4.0.0-315ce8?style=flat-square)
+![Sürüm](https://img.shields.io/badge/version-5.0.0-315ce8?style=flat-square)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776ab?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-16846d?style=flat-square)
 
-**PlanarGraf V4**, dışarıdan girilen veya etkileşimli olarak çizilen basit yönsüz grafların düzlemselliğini test eden, düzlemselliği engelleyen **Kuratowski alt bölüntülerini ($K_5$ ve $K_{3,3}$)** tespit edip adım adım görselleştiren, kaldırılacak kenarları en aza indirmeye çalışan (**Maximum Planar Subgraph**) ve kalan graf için **tam sayı geometrik doğrulamadan geçen sıfır kesişimli çizimler** üreten yerel, tamamen Türkçe bir araştırma laboratuvarıdır.
+**PlanarGraf V5**, dışarıdan girilen veya etkileşimli olarak çizilen basit yönsüz grafların düzlemselliğini test eden, düzlemselliği engelleyen **Kuratowski alt bölüntülerini ($K_5$ ve $K_{3,3}$)** tespit edip adım adım görselleştiren, kaldırılacak kenarları en aza indirmeye çalışan (**Maximum Planar Subgraph**) ve kalan graf için **tam sayı geometrik doğrulamadan geçen sıfır kesişimli çizimler** üreten yerel, tamamen Türkçe bir araştırma laboratuvarıdır.
 
 > Uygulama tamamen yerel çalışır (`http://127.0.0.1:8765`); harici bir sunucuya veri göndermez.
 
-![PlanarGraf V4 Arayüzü](docs/images/V4_ekran_goruntusu.png)
+![V4 tarihsel arayüz görüntüsü](docs/images/V4_ekran_goruntusu.png)
 
 ---
 
@@ -20,7 +20,7 @@
 - **Dinamik Graf Editörü (`index.html`)**: Fare ile düğüm ekleme, kenar bağlama, düğüm sürükleme, silme, geri alma, dairesel yerleşim sıfırlama, açık/koyu tema ve hazır demo grafları.
 - **Çoklu Format İçe / Dışa Aktarım**: **JSON**, **komşuluk matrisi (0/1)** ve **kenar listesi (TXT/CSV)** içe aktarma; analiz sonuçlarını JSON ve akademik Markdown raporu (`.md`) olarak dışa aktarma.
 - **Kuratowski Sertifika Analizi (`algoritma.py`)**: Doğrudan $K_5$ / $K_{3,3}$ tespiti, alt bölüntü çekirdek düğümleri ve ara yollarının çıkarılması, her adımda hangi yasaklı yapının hangi kenar kaldırılarak çözüldüğünü gösteren etkileşimli zaman çizelgesi.
-- **K-ADAPT V4 Motoru (`kadapt.py`)**:
+- **K-ADAPT V2 Motoru (`kadapt.py`)**:
   - Çift bağlantılı bileşen (**biconnected block**) ayrıştırması; köprülerin ve düzlemsel blokların doğrudan korunması.
   - Blok bazlı **Kuratowski Sertifika Belleği (Conflict Memory)** ve **Engel Isı Haritası (Conflict Heatmap)**.
   - **UCB tarzı adaptif operatör seçimi** (`batch`, `exchange`, `destroy_repair`, `ldt`, `local_ilp`, `global_ilp`).
@@ -31,13 +31,13 @@
   - **2. Aşama (Dinamik İyileştirme)**: Engel belleği, planarlık önbelleği, artımlı blok yeniden kullanımı, `Batch`, `Exchange`, `Yık/Onar (LNS)`, `LDT+` ve `Yerel ILP` bileşenlerini tek tek açıp kapatma.
   - **3. Aşama (Kesinlik ve Bütçe Paylaşımı)**: İsteğe bağlı Global Blok ILP optimumluk kanıtı ve dinamik Sezgisel/ILP süre payı kaydırıcısı.
   - **Şablonlar, Kayıt ve Karşılaştırma**: Hazır hibrit şablonları, tarayıcıda (`localStorage`) kendi adıyla kaydetme/yükleme, aşama bazlı kazanç dökümü ve diğer 8 standart motorla aynı tabloda soğuk karşılaştırma.
-- **Dokuz Gerçek Çözüm Motoru ve Soğuk Karşılaştırma**: Aynı grafı `K-ADAPT V4`, `✦ Özel Hibrit Yöntemim`, `Greedy`, `Yerel Kenar Değişimi`, `LDT+ (ESA 2024)`, `ΔSearch MPS (2026)`, `ΔSearch + ILP`, `Kuratowski + ILP` ve `Hibrit` motorlarında eşit süre bütçesiyle soğuk (cache kapalı) karşılaştırma.
+- **Dokuz Gerçek Çözüm Motoru ve Soğuk Karşılaştırma**: Aynı grafı `K-ADAPT V2`, `✦ Özel Hibrit Yöntemim`, `Greedy`, `Yerel Kenar Değişimi`, `LDT+ (ESA 2024)`, `ΔSearch MPS (2026)`, `ΔSearch + ILP`, `Kuratowski + ILP` ve `Hibrit` motorlarında eşit süre bütçesiyle soğuk (cache kapalı) karşılaştırma.
 - **Çizim Optimizasyon Stüdyosu (`arastirma.py`)**: Chrobak–Payne başlangıç yerleşimi üzerine **Pupyrev (GD 2026)** esinli softmax barysentrik `AngleBalancer`, `EdgeBalancer`, `FaceBalancer` ve `Hibrit Balancer` uyarlamaları.
 - **Bağımsız Tam Sayı Geometrik Doğrulama**: Teslim edilen her çizim; düğüm çakışması, düğümün kenar üzerinde kalması ve iki kenarın kesişmesi açısından kesin tam sayı yönelim aritmetiğiyle doğrulanır (**0 kesişim garantisi**). Geçersiz aday çizimler reddedilir.
 
 ---
 
-## Sistem Mimarisi (K-ADAPT V4)
+## Sistem Mimarisi (K-ADAPT V2)
 
 ```mermaid
 flowchart TD
@@ -69,7 +69,7 @@ Ayrıntılı teknik mimari için [docs/MIMARI.md](docs/MIMARI.md), V3 araştırm
 - Bağımlılıklar: `networkx>=3.2,<4`, `scipy>=1.11,<2`, `numpy>=1.26,<3`
 
 ### Windows (Hazır Sürüm — Python Gerektirmez)
-[GitHub Releases](https://github.com/seydivakkas/PlanarGraf-V4-KADAPT/releases) sayfasından **`PlanarGraf-v4.1.0-Windows-x64.exe`** dosyasını indirip çift tıklamanız yeterlidir. Yerel sunucu otomatik başlar ve tarayıcı açılır.
+[GitHub Releases](https://github.com/seydivakkas/PlanarGraf-V4-KADAPT/releases) sayfasından **yayımlanmış en güncel Windows EXE** dosyasını indirip çift tıklamanız yeterlidir. Yerel sunucu otomatik başlar ve tarayıcı açılır.
 
 ### Windows (Kaynak Koddan Tek Tıkla)
 Depoyu indirdikten sonra **`baslat.bat`** dosyasına çift tıklayın. Betik bağımlılıkları kontrol eder, yerel sunucuyu başlatır ve tarayıcıyı otomatik açar.
@@ -109,7 +109,7 @@ Aşağıdaki değerler sistemin hazır demo grafları üzerindeki gerçek çöz�
 Tüm testler standart `unittest` (veya isteğe bağlı `pytest`) ile proje kökünden çalıştırılır:
 
 ```bash
-# K-ADAPT V4 kabul testleri (1.253 Graph Atlas, 6 düğüme kadar kesin enumerasyon,
+# K-ADAPT V2 kabul testleri (1.253 Graph Atlas, 6 düğüme kadar kesin enumerasyon,
 # 24 API senaryosu, blok önbellek/düzenleme, ablation ve tükenmiş bütçe)
 python -m unittest tests.test_kadapt -v
 
@@ -137,18 +137,18 @@ python benchmarks/benchmark_kadapt.py
 │   ├── benchmark_kadapt.py           # Soğuk karşılaştırma benchmark betiği
 │   └── benchmark_kadapt.csv          # 35 gerçek ölçüm sonucu (7 graf × 5 motor)
 ├── docs/
-│   ├── MIMARI.md                     # K-ADAPT V4 teknik mimari ve algoritma ayrıntıları
+│   ├── MIMARI.md                     # K-ADAPT V2 teknik mimari ve algoritma ayrıntıları
 │   ├── ARASTIRMA.md                  # V3 araştırma motorları (LDT+, ΔSearch, Balancer) raporu
 │   ├── images/
 │   │   └── V4_ekran_goruntusu.png    # V4 arayüz ekran görüntüsü
 │   └── archive/                      # Önceki V2/V3 sürüm belgeleri ve görselleri
 ├── tests/
-│   ├── test_kadapt.py                # K-ADAPT V4 kabul testleri
+│   ├── test_kadapt.py                # K-ADAPT V2 kabul testleri
 │   ├── test_motor.py                 # Temel çözüm motorları regresyon testleri
 │   └── test_arastirma.py             # Araştırma ve çizim motoru testleri
 ├── algoritma.py                      # Graf modeli, Kuratowski çözümü, Chrobak–Payne, geometri kontrolü
 ├── arastirma.py                      # LDT+, ΔSearch MPS ve softmax barysentrik Balancer uyarlamaları
-├── kadapt.py                         # K-ADAPT V4 blok ayrıştırmalı adaptif hibrit optimizasyon motoru
+├── kadapt.py                         # K-ADAPT V2 blok ayrıştırmalı adaptif hibrit optimizasyon motoru
 ├── sunucu.py                         # Yerel HTTP API ve sunucu (127.0.0.1:8765)
 ├── index.html                        # Etkileşimli Türkçe tek sayfa graf laboratuvarı
 ├── baslat.bat                        # Windows hızlı başlatıcı
@@ -236,3 +236,8 @@ K-ADAPT, düzlemsel olmayan her blokta kalan yumuşak arama bütçesinin en çok
 ### R11 — Interactive Research Laboratory
 
 Yeni Araştırma laboratuvarı ekranı gerçek K-ADAPT/özel hibrit yanıtından blok, Kuratowski sertifikası, üst-alt sınırlar, operatör telemetrisi ve kayıtlı karar izini gösterir. Özel hibrit blok kayıtları son K-ADAPT aşamasına aittir; aşamalar arası iz tek blok grafiği olarak çizilmez. Sertifika çizimi inceleme amaçlıdır, düzlemsel çizim değildir. Kontrollü tek bileşen ablation iki gerçek API çağrısı çalıştırır: tüm bileşenler ve seçili bileşen kapalı. Graf, tohum, bütçe, strateji ve iterasyonlar sabit; çizim optimizasyonu ve blok cache iki koşulda kapalıdır. Fast stratejide ILP ablation reddedilir. Durdurma yalnız sonraki istekleri engeller; çalışan sunucu işlemini kesmez. Karşılaştırma ve tek çözüm ayarları başlangıçta snapshot alınır, graf değişirse eski sonuçlar gösterilmez. JSON dışa aktarım gerçek istekleri ve sonuçları içerir. Yeni Chromium Playwright CI işi canlı yerel sunucu üzerinden kullanıcı akışını sınar; npm yalnız CI/geliştirme için gereklidir. Tek tekrar bilimsel benchmark değildir; R12 istatistiksel değerlendirmeyi ele alır.
+
+
+## V5 sürüm adayı (R13)
+
+Uygulama sürümü 5.0.0, araştırma algoritması K-ADAPT V2 olarak adlandırılır. `surum.py` API ve paketleme sürüm kaynağıdır. R01–R12 algoritmik katmanları korunur; kısa bütçede hızlı başlangıç portföyü pahalı karşı örnek çıkarımından önce çalışır. LDT ve Delta başlangıç istekleri boolean planarlık kontrolü kullanır; sonraki arama sertifika öğrenmeye devam eder. Bu değişikliğin kalite/hız etkisi yeni deneylerle ölçülmelidir. [V5 sürüm kabul protokolü](docs/R13_RELEASE.md) ve [benchmark protokolü](docs/R12_BENCHMARK.md). V5 henüz yayımlanmadı; PR üzerinde EXE ve taşınabilir paket yalnız CI artifact olarak hazırlanır. Tam benchmark ve karşılaştırmalı bilimsel sonuçlar yayın öncesi ayrı değerlendirilmelidir.

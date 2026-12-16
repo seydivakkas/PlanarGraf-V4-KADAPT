@@ -14,6 +14,7 @@ from engel_ilp import repair_region
 from adaptif_kontrolcu import AdaptiveController
 from optimalite import BoundLedger, aggregate
 from artimli_optimizasyon import IncrementalCache, reuse_plan, restore_candidate
+from surum import ALGORITHM
 
 _CACHE=IncrementalCache(128)
 
@@ -55,7 +56,7 @@ def baseline_portfolio(b, incumbent, deadline, iterations, rng, check, bound, st
     Reference methods are run on this block, not independent full-graph runs.
     """
     E=set(es(b)); best=set(incumbent); records=[]
-    names=[n for n in ('greedy','ldt','delta','multistart') if n not in disabled]
+    names=[n for n in ('ldt','delta','multistart','greedy') if n not in disabled]
     for i,name in enumerate(names):
         t=time.monotonic()
         if t>=deadline or len(best)>=bound(): break
@@ -195,7 +196,7 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
         if skip_search:
             ok=len(F)==len(E); w=frozenset()
         else:
-            ok,w=check(E,time.monotonic()<end)
+            ok,w=check(E,False)
         baseline_records=[]
         if ok: F=set(E); ledger.planar_original()
         elif 'baselines' not in disabled and len(F)<bound() and time.monotonic()<end:
@@ -203,21 +204,25 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
             # Reserve the remaining 55% for the shared adaptive search.
             active_source='baseline'
             def research_oracle(h,name,until):
-                return check(es(h),time.monotonic()<until,source='baseline_'+name)
+                return check(es(h),False,source='baseline_'+name)
             F,baseline_records=baseline_portfolio(b,F,now+max(0,end-now)*.45,iterations,rng,check,bound,stats,disabled,research_oracle)
             active_source='initial'
+        # Learn the original witness after acquiring a feasible baseline, not before.
+        if not ok and not skip_search and time.monotonic()<end:
+            check(E,True)
         ledger.feasible(len(F))
         baseline_kept=len(F); baseline_total+=baseline_kept
         if not ok and len(F)<bound() and time.monotonic()<end:
             # Conflict-guided deletion then batch completion; every saved witness is an original subgraph.
             cand=set(E)
-            while time.monotonic()<end:
+            now=time.monotonic(); init_until=now+max(0,end-now)*.20
+            while time.monotonic()<init_until:
                 ok,w=check(cand,True)
                 if ok:
                     if len(cand)>len(F): F=cand
                     break
                 heat=conflicts.heat(); e=max(w,key=lambda e:(heat[e],b.degree(e[0])+b.degree(e[1]),e)); cand.remove(e)
-            heat=conflicts.heat(); F=batch(F,sorted(E-F,key=lambda e:(heat[e],e)))
+            heat=conflicts.heat(); F=batch(F,sorted(E-F,key=lambda e:(heat[e],e)),init_until)
         ledger.feasible(len(F))
         best=set(F); current=set(F); names=['hitting_set','guided_delta','multi_exchange','batch','exchange','destroy_repair','ldt','local_ilp','global_ilp']; names=[n for n in names if n not in disabled and (strategy!='fast' or 'ilp' not in n)]
         controller=AdaptiveController(names,strategy)
@@ -310,4 +315,4 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
     if not nx.check_planarity(h)[0]: raise RuntimeError('Blok birleşimi geçersiz')
     proof=aggregate([b['optimality'] for b in reports])
     if proof['lower_bound']!=len(all_kept) or proof['upper_bound']!=total_bound: raise RuntimeError('Tutarsız blok sınır toplamı')
-    return h,{'algorithm':'K-ADAPT V4','optimality':proof,'strategy':strategy,'seed':seed,'upper_bound':total_bound,'lower_bound':len(all_kept),'baseline_lower_bound':baseline_total,'baseline_gain':len(all_kept)-baseline_total,'optimal':len(all_kept)==total_bound,'gap_edges':total_bound-len(all_kept),'blocks':reports,'incremental':{'enabled':use_cache,'snapshot_blocks':len(snapshot),'identical_blocks':sum(b['incremental']['kind']=='identical' for b in reports),'overlap_blocks':sum(b['incremental']['kind']=='overlap' for b in reports),'new_blocks':sum(b['incremental']['kind']=='new' for b in reports),'skipped_optimal_blocks':sum(b['incremental']['skipped_search'] for b in reports)},'operators':ops,'trace':trace,'counters':dict(stats),'optimization_seconds':round(time.monotonic()-start,5),'budget_exceeded':time.monotonic()>deadline,'note':'Soft deadline; final trace and drawing are separate. Global bound is sum of valid block bounds.'}
+    return h,{'algorithm':ALGORITHM,'optimality':proof,'strategy':strategy,'seed':seed,'upper_bound':total_bound,'lower_bound':len(all_kept),'baseline_lower_bound':baseline_total,'baseline_gain':len(all_kept)-baseline_total,'optimal':len(all_kept)==total_bound,'gap_edges':total_bound-len(all_kept),'blocks':reports,'incremental':{'enabled':use_cache,'snapshot_blocks':len(snapshot),'identical_blocks':sum(b['incremental']['kind']=='identical' for b in reports),'overlap_blocks':sum(b['incremental']['kind']=='overlap' for b in reports),'new_blocks':sum(b['incremental']['kind']=='new' for b in reports),'skipped_optimal_blocks':sum(b['incremental']['skipped_search'] for b in reports)},'operators':ops,'trace':trace,'counters':dict(stats),'optimization_seconds':round(time.monotonic()-start,5),'budget_exceeded':time.monotonic()>deadline,'note':'Soft deadline; final trace and drawing are separate. Global bound is sum of valid block bounds.'}
