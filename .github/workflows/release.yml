@@ -46,7 +46,7 @@ jobs:
         run: |
           $stage = "release_dist/PlanarGraf-v${env:VERSION}-Windows-Portable"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item algoritma.py, arastirma.py, engel_hipergrafi.py, hitting_set.py, engel_delta.py, coklu_kenar_degisim.py, engel_ilp.py, adaptif_kontrolcu.py, optimalite.py, artimli_optimizasyon.py, kadapt.py, surum.py, sunucu.py, index.html, baslat.bat, requirements.txt, README.md, CHANGELOG.md, LICENSE -Destination $stage
+          Copy-Item algoritma.py, arastirma.py, engel_hipergrafi.py, hitting_set.py, engel_delta.py, coklu_kenar_degisim.py, engel_ilp.py, adaptif_kontrolcu.py, optimalite.py, artimli_optimizasyon.py, blok_butcesi.py, kadapt.py, surum.py, sunucu.py, index.html, baslat.bat, requirements.txt, README.md, CHANGELOG.md, LICENSE -Destination $stage
           Copy-Item docs, benchmarks -Destination $stage -Recurse
           $zip = "dist/PlanarGraf-v${env:VERSION}-Windows-Portable.zip"
           Compress-Archive -Path $stage -DestinationPath $zip -Force
