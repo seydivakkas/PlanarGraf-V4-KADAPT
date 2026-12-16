@@ -20,6 +20,16 @@ jobs:
       - run: python -m pip install -r requirements.txt
       - run: python -m unittest tests.test_academic_benchmark -v
       - run: python benchmarks/academic_benchmark.py --output results/ci --graph K5 --graph karate --seeds 0,1 --budgets 0.25 --modes kadapt,greedy,ldt,delta,without_hitting_set
+      - name: R14 profiler unit tests
+        run: python -m unittest tests.test_performance_profiler -v
+      - name: R14 real diagnostic smoke
+        run: python benchmarks/performance_profiler.py --output results/r14 --graph les_miserables --budgets 0.25 --seeds 0 --probe-repeats 2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r14-performance-profile
+          path: results/r14/
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         if: always()
         with:
