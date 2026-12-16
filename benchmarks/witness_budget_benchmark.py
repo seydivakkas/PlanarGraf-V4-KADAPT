@@ -25,7 +25,7 @@ def compare_trial(g, policy, seed, budget, iterations):
     g=g.copy()
     t=time.monotonic()
     h,r=optimize(g,t+budget,iterations,seed=seed,reuse=False,
-                 block_budget='weighted',witness_policy=policy,portfolio_policy='fixed')
+                 block_budget='weighted',witness_policy=policy,portfolio_policy='fixed',controller_policy='legacy')
     elapsed=time.monotonic()-t
     kept=es(h)
     if set(h)!=set(g) or not kept<=es(g) or not nx.check_planarity(h)[0]:
