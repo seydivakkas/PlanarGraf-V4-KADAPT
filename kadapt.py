@@ -16,6 +16,7 @@ from optimalite import BoundLedger, aggregate
 from artimli_optimizasyon import IncrementalCache, reuse_plan, restore_candidate
 from surum import ALGORITHM
 from blok_butcesi import prepare_budget, allocation
+from engel_butcesi import WitnessBudget
 
 _CACHE=IncrementalCache(128)
 
@@ -90,9 +91,10 @@ def baseline_portfolio(b, incumbent, deadline, iterations, rng, check, bound, st
     return best,records
 
 
-def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=True, disabled=(), warm_edges=None, block_budget='weighted'):
+def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=True, disabled=(), warm_edges=None, block_budget='weighted', witness_policy='budgeted'):
     if strategy not in ('fast','balanced','exact'): raise ValueError('Geçersiz K-ADAPT stratejisi')
     if block_budget not in ('equal','weighted'): raise ValueError('Geçersiz blok bütçe politikası')
+    if witness_policy not in ('eager','budgeted'): raise ValueError('Geçersiz sertifika politikası')
     rng=random.Random(seed); start=time.monotonic(); stats=Counter(); ops={}; trace=[]; reports=[]; all_kept=set(); total_bound=0; baseline_total=0
     disabled=set(disabled)
     warm_set=frozenset(kenar(*e) for e in warm_edges) if warm_edges else frozenset()
@@ -113,6 +115,8 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
         allocated=allocation(deadline-blockstart,weight,pending)
         budget_info=dict(scheduling,remaining_weight=pending,allocated_seconds=allocated)
         end=blockstart+allocated
+        witness_budget=WitnessBudget(allocated)
+        witness_until=end
         pending-=weight
         preplanar=scheduling['classification']=='planar'
         ledger=BoundLedger(len(V),len(E),triangle_free=not any(nx.triangles(b).values()),bipartite=nx.is_bipartite(b))
@@ -128,12 +132,30 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
                 if w is not None:
                     stats['certificate_hits']+=1
                     return False,w
+            known_nonplanar=False
             if 'cache' not in disabled and F in checkcache:
                 ok,w=checkcache[F]
                 if ok or not witness or w: stats['planarity_cache_hits']+=1; return ok,w
-            stats['planarity_calls']+=1
-            ok,c=nx.check_planarity(graph(V,F),counterexample=witness)
-            w=es(c) if not ok and witness else frozenset()
+                known_nonplanar=True
+            if witness_policy=='eager':
+                stats['planarity_calls']+=1
+                t=time.monotonic()
+                ok,c=nx.check_planarity(graph(V,F),counterexample=witness)
+                w=es(c) if not ok and witness else frozenset()
+                if witness:
+                    stats['eager_witness_calls']+=1
+                    stats['eager_witness_seconds']+=time.monotonic()-t
+            else:
+                def planar(edges):
+                    stats['planarity_calls']+=1
+                    return nx.check_planarity(graph(V,edges),counterexample=False)[0]
+                ok=False if known_nonplanar else planar(F)
+                w=frozenset()
+                if not ok and witness:
+                    before=witness_budget.internal_calls
+                    w=witness_budget.extract(F,min(end,witness_until),planar)
+                    stats['witness_internal_calls']+=witness_budget.internal_calls-before
+                    if not w: stats['witness_unavailable']+=1
             if w: remember(w,source)
             if len(checkcache)<4000: checkcache[F]=(ok,w)
             return ok,w
@@ -145,7 +167,7 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
             while queue and time.monotonic()<until:
                 part=[e for e in queue.pop() if e not in F]
                 if not part: continue
-                if check(F.union(part),True)[0]: F.update(part)
+                if check(F.union(part),witness_policy=='eager')[0]: F.update(part)
                 elif len(part)>1:
                     mid=len(part)//2; queue.extend([part[mid:],part[:mid]])
             return F
@@ -172,7 +194,9 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
                 if dual is not None and not ledger.global_dual(dual,r.status): stats['ignored_global_duals']+=1
                 if r.x is None: break
                 cand={e for i,e in enumerate(edges) if r.x[i]>.5}
-                if check(cand,True)[0]: return cand if len(cand)>=len(F) else F
+                valid,w=check(cand,True)
+                if valid: return cand if len(cand)>=len(F) else F
+                if not w: break
             return F
         # Always have a valid spanning forest, even with exhausted optimization budget.
         F=set(E) if preplanar else set(es(nx.minimum_spanning_tree(b)))
@@ -218,7 +242,9 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
             active_source='baseline'
             def research_oracle(h,name,until):
                 return check(es(h),False,source='baseline_'+name)
-            F,baseline_records=baseline_portfolio(b,F,now+max(0,end-now)*.45,iterations,rng,check,bound,stats,disabled,research_oracle)
+            witness_until=now+max(0,end-now)*.45
+            F,baseline_records=baseline_portfolio(b,F,witness_until,iterations,rng,check,bound,stats,disabled,research_oracle)
+            witness_until=end
             active_source='initial'
         # Learn the original witness after acquiring a feasible baseline, not before.
         if not ok and not skip_search and time.monotonic()<end:
@@ -229,11 +255,13 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
             # Conflict-guided deletion then batch completion; every saved witness is an original subgraph.
             cand=set(E)
             now=time.monotonic(); init_until=now+max(0,end-now)*.20
+            witness_until=init_until
             while time.monotonic()<init_until:
                 ok,w=check(cand,True)
                 if ok:
                     if len(cand)>len(F): F=cand
                     break
+                if not w: break
                 heat=conflicts.heat(); e=max(w,key=lambda e:(heat[e],b.degree(e[0])+b.degree(e[1]),e)); cand.remove(e)
             heat=conflicts.heat(); F=batch(F,sorted(E-F,key=lambda e:(heat[e],e)),init_until)
         ledger.feasible(len(F))
@@ -246,6 +274,7 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
             if decision is None: break
             name,allocated,selection_reason,score=decision
             until=min(end,t+allocated)
+            witness_until=until
             active_source=name
             old_certs=len(conflicts); old_requests=stats['oracle_requests']
             old_calls=stats['planarity_calls']; old_milp=stats['milp_calls']
@@ -280,14 +309,16 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
                 if missing and time.monotonic()<until:
                     e=missing[0]; cand.add(e); ok,w=check(cand,True)
                     if not ok:
-                        heat=conflicts.heat(); cand.remove(max(w-{e},key=lambda x:(heat[x],x)))
-                        if not check(cand)[0]: cand=set(base)
+                        if not w-{e}: cand=set(base)
+                        else:
+                            heat=conflicts.heat(); cand.remove(max(w-{e},key=lambda x:(heat[x],x)))
+                            if not check(cand)[0]: cand=set(base)
                     cand=batch(cand,missing[1:]+sorted(E-cand),until)
             elif name=='destroy_repair':
                 cand=base-set(rng.sample(sorted(base),min(len(base),max(1,len(base)//8)))); cand=batch(cand,missing+sorted(E-cand),until)
             elif name=='ldt':
                 before=stats['planarity_calls']
-                h,meta=ldt(b,until,min(20,iterations),planarity_check=lambda h: check(es(h),time.monotonic()<until))
+                h,meta=ldt(b,until,min(20,iterations),planarity_check=lambda h: check(es(h),witness_policy=='eager' and time.monotonic()<until))
                 cand=set(es(h))
                 stats['ldt_oracle_requests']+=meta['planarity_calls']
                 stats['ldt_planarity_calls']+=stats['planarity_calls']-before
@@ -317,12 +348,13 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
             if len(trace)<300: trace.append({'block':bi+1,'operator':name,'kept':len(best),'upper':new_bound,'gain':gain,'seconds':round(time.monotonic()-start,5),'selection_reason':selection_reason,'selection_score':score,'allocated_seconds':allocated,'elapsed_seconds':dt,'reward':reward,'bound_gain':bound_gain,'new_certificates':new_certs,'oracle_requests':requests,'planarity_calls':calls,'milp_calls':milps})
         # Keep a maximal feasible result when budget permits; no optimum claim without valid bound.
         active_source='completion'
+        witness_until=end
         best=batch(best,sorted(E-best)); ledger.feasible(len(best)); ub=bound()
         if len(best)>ub: raise RuntimeError('Tutarsız üst sınır')
         all_kept.update(best); total_bound+=ub
         budget_info['elapsed_seconds']=time.monotonic()-blockstart
         budget_info['overrun_seconds']=max(0.,budget_info['elapsed_seconds']-allocated)
-        reports.append({'budget':budget_info,'block':bi+1,'nodes':len(V),'edges':len(E),'kept':len(best),'upper':ub,'certificates':len(conflicts),'conflict_hypergraph':conflicts.summary(),'hitting_set':hitting_records,'guided_delta':guided_records,'multi_exchange':exchange_records,'local_ilp':ilp_records,'controller':controller.summary(),'optimality':ledger.summary(),'cache_hit':bool(cached),'incremental':incremental,'baseline_kept':baseline_kept,'baseline_candidates':baseline_records,'heatmap':[[list(e),c] for e,c in conflicts.heat().most_common(12)]})
+        reports.append({'witness_budget':witness_budget.summary(),'budget':budget_info,'block':bi+1,'nodes':len(V),'edges':len(E),'kept':len(best),'upper':ub,'certificates':len(conflicts),'conflict_hypergraph':conflicts.summary(),'hitting_set':hitting_records,'guided_delta':guided_records,'multi_exchange':exchange_records,'local_ilp':ilp_records,'controller':controller.summary(),'optimality':ledger.summary(),'cache_hit':bool(cached),'incremental':incremental,'baseline_kept':baseline_kept,'baseline_candidates':baseline_records,'heatmap':[[list(e),c] for e,c in conflicts.heat().most_common(12)]})
         if use_cache:
             _CACHE.store(key,best,ub,conflicts.certificates())
     h=graph(g,all_kept)
@@ -330,4 +362,4 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
     if not nx.check_planarity(h)[0]: raise RuntimeError('Blok birleşimi geçersiz')
     proof=aggregate([b['optimality'] for b in reports])
     if proof['lower_bound']!=len(all_kept) or proof['upper_bound']!=total_bound: raise RuntimeError('Tutarsız blok sınır toplamı')
-    return h,{'algorithm':ALGORITHM,'block_budget':{'policy':block_budget,'classification_seconds':classification_seconds,'preclassified_planar':sum(x['classification']=='planar' for x in schedule),'preclassified_nonplanar':sum(x['classification']=='nonplanar' for x in schedule),'cached_optimal':sum(x['classification']=='cached_optimal' for x in schedule)},'optimality':proof,'strategy':strategy,'seed':seed,'upper_bound':total_bound,'lower_bound':len(all_kept),'baseline_lower_bound':baseline_total,'baseline_gain':len(all_kept)-baseline_total,'optimal':len(all_kept)==total_bound,'gap_edges':total_bound-len(all_kept),'blocks':reports,'incremental':{'enabled':use_cache,'snapshot_blocks':len(snapshot),'identical_blocks':sum(b['incremental']['kind']=='identical' for b in reports),'overlap_blocks':sum(b['incremental']['kind']=='overlap' for b in reports),'new_blocks':sum(b['incremental']['kind']=='new' for b in reports),'skipped_optimal_blocks':sum(b['incremental']['skipped_search'] for b in reports)},'operators':ops,'trace':trace,'counters':dict(stats),'optimization_seconds':round(time.monotonic()-start,5),'budget_exceeded':time.monotonic()>deadline,'note':'Soft deadline; final trace and drawing are separate. Global bound is sum of valid block bounds.'}
+    return h,{'algorithm':ALGORITHM,'witness_policy':witness_policy,'block_budget':{'policy':block_budget,'classification_seconds':classification_seconds,'preclassified_planar':sum(x['classification']=='planar' for x in schedule),'preclassified_nonplanar':sum(x['classification']=='nonplanar' for x in schedule),'cached_optimal':sum(x['classification']=='cached_optimal' for x in schedule)},'optimality':proof,'strategy':strategy,'seed':seed,'upper_bound':total_bound,'lower_bound':len(all_kept),'baseline_lower_bound':baseline_total,'baseline_gain':len(all_kept)-baseline_total,'optimal':len(all_kept)==total_bound,'gap_edges':total_bound-len(all_kept),'blocks':reports,'incremental':{'enabled':use_cache,'snapshot_blocks':len(snapshot),'identical_blocks':sum(b['incremental']['kind']=='identical' for b in reports),'overlap_blocks':sum(b['incremental']['kind']=='overlap' for b in reports),'new_blocks':sum(b['incremental']['kind']=='new' for b in reports),'skipped_optimal_blocks':sum(b['incremental']['skipped_search'] for b in reports)},'operators':ops,'trace':trace,'counters':dict(stats),'optimization_seconds':round(time.monotonic()-start,5),'budget_exceeded':time.monotonic()>deadline,'note':'Soft deadline; final trace and drawing are separate. Global bound is sum of valid block bounds.'}
