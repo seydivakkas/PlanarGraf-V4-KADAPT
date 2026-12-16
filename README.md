@@ -256,3 +256,8 @@ Uygulama sürümü 5.0.0, araştırma algoritması K-ADAPT V2 olarak adlandırı
 ### R14.04 — Adaptive baseline portfolio
 
 `baslangic_portfoyu.py` adds block-local exploration and measured exploitation to the initial portfolio; at most two calls per enabled method, no global learned state. Initial prior favors LDT/Delta (diagnostic evidence), then validated candidate quality and marginal gain normalized by elapsed time and block size guide remaining allocation. Total portfolio share remains 45%. `portfolio_policy='fixed'` preserves historical order/equal rolling shares; `adaptive` is the new default. API and report expose allocation, observed reward, gain and cost. Historical block/witness comparisons explicitly pin fixed portfolio. Soft deadlines; heuristic weights not fitted or proven optimal. See [R14.04 protocol](docs/R14_04_PORTFOLIO.md).
+
+
+### R14.05 — Context-aware controller
+
+`controller_policy='contextual'` (default) adds gap-sensitive rewards, observed cost and EMA, short cooldown for repeated zero contributions, stagnation escape and a cumulative soft ILP time allowance. `legacy` preserves R08. No new mathematical bounds, no invalid candidate acceptance, no hard deadline. Prior weights and admission thresholds are exploratory; previous comparisons explicitly pin legacy. See [R14.05](docs/R14_05_CONTROLLER.md).
