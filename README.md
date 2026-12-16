@@ -241,3 +241,8 @@ Yeni Araştırma laboratuvarı ekranı gerçek K-ADAPT/özel hibrit yanıtından
 ## V5 sürüm adayı (R13)
 
 Uygulama sürümü 5.0.0, araştırma algoritması K-ADAPT V2 olarak adlandırılır. `surum.py` API ve paketleme sürüm kaynağıdır. R01–R12 algoritmik katmanları korunur; kısa bütçede hızlı başlangıç portföyü pahalı karşı örnek çıkarımından önce çalışır. LDT ve Delta başlangıç istekleri boolean planarlık kontrolü kullanır; sonraki arama sertifika öğrenmeye devam eder. Bu değişikliğin kalite/hız etkisi yeni deneylerle ölçülmelidir. [V5 sürüm kabul protokolü](docs/R13_RELEASE.md) ve [benchmark protokolü](docs/R12_BENCHMARK.md). V5 henüz yayımlanmadı; PR üzerinde EXE ve taşınabilir paket yalnız CI artifact olarak hazırlanır. Tam benchmark ve karşılaştırmalı bilimsel sonuçlar yayın öncesi ayrı değerlendirilmelidir.
+
+
+### R14.02 — Complexity-aware block budget
+
+`blok_butcesi.py` varsayılan `weighted` politikada basit grafın küçük düzlemsel bloklarını doğrudan, diğer blokları boolean planarlık kontrolüyle ön sınıflandırır. Düzlemsel ve birebir önbellekte optimum bloklar sıfır arama ağırlığı alır. Kalan bloklar kenar sayısı + iki kat Euler fazlası ile ağırlıklandırılır; kullanılmayan süre sonraki bloklara kalır. Ön sınıflandırma ve son doğrulama bütçeye dahildir, süre garantisi yumuşaktır. `optimize(..., block_budget='equal')` ve K-ADAPT API alanı `block_budget` eski eşit dağıtımı korur. Özel hibrit aşamaları varsayılan ağırlıklı politikayı kullanır. API/arayüz blok bazlı ayrılan/gerçek süreyi gösterir. Ayrı `benchmarks/block_budget_benchmark.py` aynı kaynak kodda, aynı graf/seed/bütçe ile iki politikayı kıyaslar. Ağırlık formülü deneysel; sertifika çıkarımı R14.03'e bırakılmıştır. [R14.02 protokolü](docs/R14_02_BLOCK_BUDGET.md).

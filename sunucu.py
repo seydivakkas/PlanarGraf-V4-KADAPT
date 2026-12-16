@@ -156,7 +156,7 @@ def solve(data):
     if mode=='custom_hybrid':
         h,status,bound,rounds,research=run_custom_hybrid(g,start,budget,max(0,min(1000,int(data.get('iterations',100)))),data.get('custom_hybrid'),reuse_default=bool(data.get('reuse',True)))
     if mode=='kadapt':
-        h,research=kadapt_optimize(g,start+budget,max(0,min(1000,int(data.get('iterations',100)))),strategy=data.get('strategy','balanced'),seed=int(data.get('seed',42)),reuse=bool(data.get('reuse',True)),disabled=data.get('disabled',[]))
+        h,research=kadapt_optimize(g,start+budget,max(0,min(1000,int(data.get('iterations',100)))),strategy=data.get('strategy','balanced'),seed=int(data.get('seed',42)),reuse=bool(data.get('reuse',True)),disabled=data.get('disabled',[]),block_budget=data.get('block_budget','weighted'))
         rounds=sum(x['calls'] for x in research['operators'].values()); bound=research['upper_bound']; status='Optimum kanıtlandı' if research['optimal'] else 'Geçerli çözüm; optimumluk kanıtlanmadı'
     if mode in ('ldt','delta','delta_ilp'):
         deadline=start+budget*(.4 if mode=='delta_ilp' else 1)
