@@ -147,9 +147,11 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
                     stats['eager_witness_seconds']+=time.monotonic()-t
             else:
                 def planar(edges):
-                    stats['planarity_calls']+=1
                     return nx.check_planarity(graph(V,edges),counterexample=False)[0]
-                ok=False if known_nonplanar else planar(F)
+                if known_nonplanar: ok=False
+                else:
+                    stats['planarity_calls']+=1
+                    ok=planar(F)
                 w=frozenset()
                 if not ok and witness:
                     before=witness_budget.internal_calls
