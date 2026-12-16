@@ -618,7 +618,7 @@ class KAdaptTest(unittest.TestCase):
             events.append((len(h.edges),kwargs.get('counterexample',False)))
             return real(h,*args,**kwargs)
         with patch('kadapt.nx.check_planarity',side_effect=oracle):
-            h,r=optimize(g,time.monotonic()+3,20,reuse=False,witness_policy='eager')
+            h,r=optimize(g,time.monotonic()+3,20,reuse=False,witness_policy='eager',portfolio_policy='fixed')
         self.verify(g,h,r)
         self.assertEqual(events[0],(10,False))
         self.assertTrue(any(n==10 and witness for n,witness in events))
