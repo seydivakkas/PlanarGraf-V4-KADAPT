@@ -1,0 +1,28 @@
+name: Academic benchmark smoke
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    name: Academic benchmark acceptance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest tests.test_academic_benchmark -v
+      - run: python benchmarks/academic_benchmark.py --output results/ci --graph K5 --graph karate --seeds 0,1 --budgets 0.25 --modes kadapt,greedy,ldt,delta,without_hitting_set
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: academic-benchmark-smoke
+          path: results/ci/
+          if-no-files-found: warn
