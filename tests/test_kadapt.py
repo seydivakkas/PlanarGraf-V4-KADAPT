@@ -549,4 +549,64 @@ class KAdaptTest(unittest.TestCase):
             self.verify(g,h,r)
             self.assertGreaterEqual(r['optimality']['upper_bound'],opt)
             if r['optimality']['optimal']: self.assertEqual(len(h.edges),opt)
+    def test_incremental_exact_skip_and_cold(self):
+        clear_cache(); g=ornek('K5 + K3,3')
+        h,r=optimize(g,time.monotonic()+3,20,reuse=True)
+        self.verify(g,h,r); self.assertTrue(r['optimal'])
+        h2,r2=optimize(g,time.monotonic()-1,0,reuse=True)
+        self.verify(g,h2,r2)
+        self.assertEqual(es(h),es(h2))
+        self.assertEqual(r2['incremental']['skipped_optimal_blocks'],2)
+        self.assertEqual(r2['counters'].get('oracle_requests',0),0)
+        self.assertEqual(r2['counters']['planarity_calls'],1)
+        for kwargs in ({'reuse':False},{'reuse':True,'disabled':['incremental']}):
+            h3,r3=optimize(g,time.monotonic()-1,0,**kwargs)
+            self.verify(g,h3,r3)
+            self.assertFalse(r3['incremental']['enabled'])
+            self.assertEqual(r3['incremental']['identical_blocks'],0)
+    def test_incremental_merge_split_and_deleted_certificates(self):
+        clear_cache()
+        g=nx.Graph(); g.add_edges_from(nx.complete_graph(['a','b','c','d','e']).edges)
+        g.add_edges_from(nx.complete_graph(['f','g','h','i','j']).edges)
+        g.add_edge('a','f')
+        h,r=optimize(g,time.monotonic()+3,20,reuse=True)
+        self.verify(g,h,r)
+        self.assertTrue(r['optimal'])
+        g.add_edge('b','g') # two blocks + bridge now form one biconnected block
+        h,r=optimize(g,time.monotonic()+3,20,reuse=True)
+        self.verify(g,h,r)
+        self.assertEqual(len(r['blocks']),1)
+        i=r['blocks'][0]['incremental']
+        self.assertEqual(i['kind'],'overlap')
+        self.assertGreaterEqual(i['matched_blocks'],3)
+        self.assertGreaterEqual(i['reused_certificates'],2)
+        self.assertNotIn('identical_block_cache',r['blocks'][0]['optimality']['sources'])
+        g.remove_edge('b','g'); g.remove_edge('a','b')
+        h,r=optimize(g,time.monotonic()+3,20,reuse=True)
+        self.verify(g,h,r)
+        self.assertGreaterEqual(r['incremental']['identical_blocks'],1)
+        self.assertTrue(any(b['incremental']['discarded_certificates']>0 for b in r['blocks']))
+        self.assertTrue(all(tuple(e) in es(g) for b in r['blocks']
+                            for w in b['conflict_hypergraph']['certificates'] for e in w['edges']))
+    def test_incremental_cache_capacity_and_safe_union(self):
+        from artimli_optimizasyon import IncrementalCache,reuse_plan,restore_candidate
+        g=ornek('K5'); E=es(g); a,b=sorted(E)[:2]
+        # Two distinct planar subsets have a nonplanar union.
+        f1=E-{a}; f2=E-{b}
+        cache=IncrementalCache(2)
+        for f in (f1,f2):
+            cache.store((tuple(sorted(g)),tuple(sorted(f))),f,len(f),[])
+        key=(tuple(sorted(g)),tuple(sorted(E)))
+        exact,parts,ws,info=reuse_plan(key,cache.snapshot())
+        self.assertIsNone(exact); self.assertEqual(len(parts),2)
+        self.assertEqual(info['surviving_edges'],10)
+        best=restore_candidate(es(nx.minimum_spanning_tree(g)),parts,E,
+             lambda F:(nx.check_planarity(graph(g,F))[0],None),time.monotonic()+2,time.monotonic)
+        self.assertEqual(len(best),9)
+        self.assertTrue(nx.check_planarity(graph(g,best))[0])
+        cache.store(key,best,9,[E]); self.assertEqual(len(cache.snapshot()),2)
+        cache.store(key,E-{a,b},10,[E])
+        self.assertEqual(len(cache.snapshot()[key].kept),9)
+        self.assertEqual(cache.snapshot()[key].upper,9)
+        cache.clear(); self.assertFalse(cache.snapshot())
 if __name__=='__main__': unittest.main(verbosity=2)

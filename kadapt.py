@@ -13,15 +13,16 @@ from coklu_kenar_degisim import multi_edge_exchange
 from engel_ilp import repair_region
 from adaptif_kontrolcu import AdaptiveController
 from optimalite import BoundLedger, aggregate
+from artimli_optimizasyon import IncrementalCache, reuse_plan, restore_candidate
 
-_CACHE=OrderedDict(); _LOCK=threading.Lock(); _MAX_CACHE=128
+_CACHE=IncrementalCache(128)
 
 def es(g): return frozenset(kenar(*e) for e in g.edges)
 def graph(v,e):
     g=nx.Graph(); g.add_nodes_from(sorted(v)); g.add_edges_from(sorted(e)); return g
 
 def clear_cache():
-    with _LOCK: _CACHE.clear()
+    _CACHE.clear()
 
 def greedy_seed(b, fallback, deadline, check):
     """Budgeted version of the reference Kuratowski deletion/restoration policy.
@@ -92,10 +93,19 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
     rng=random.Random(seed); start=time.monotonic(); stats=Counter(); ops={}; trace=[]; reports=[]; all_kept=set(); total_bound=0; baseline_total=0
     disabled=set(disabled)
     warm_set=frozenset(kenar(*e) for e in warm_edges) if warm_edges else frozenset()
+    use_cache=reuse and 'incremental' not in disabled
+    snapshot=_CACHE.snapshot() if use_cache else {}
     blocks=[graph({v for e in b for v in e}, {kenar(*e) for e in b}) for b in nx.biconnected_component_edges(g)]
     blocks.sort(key=lambda b:(-b.number_of_edges(), sorted(b)))
+    # Allocate search time only among blocks that are not already certified optimal.
+    keys=[(tuple(sorted(b)),tuple(sorted(es(b)))) for b in blocks]
+    pending=sum(1 for k in keys if k not in snapshot or len(snapshot[k].kept)!=snapshot[k].upper)
     for bi,b in enumerate(blocks):
-        V=set(b); E=es(b); key=(tuple(sorted(V)),tuple(sorted(E))); conflicts=ConflictHypergraph(E); checkcache={}; blockstart=time.monotonic(); end=blockstart+max(0,deadline-blockstart)/(len(blocks)-bi)
+        V=set(b); E=es(b); key=keys[bi]; conflicts=ConflictHypergraph(E); checkcache={}; blockstart=time.monotonic()
+        cached,fragments,witnesses,incremental=reuse_plan(key,snapshot)
+        skip_search=cached is not None and len(cached.kept)==cached.upper
+        end=blockstart if skip_search else blockstart+max(0,deadline-blockstart)/max(1,pending)
+        if not skip_search: pending-=1
         ledger=BoundLedger(len(V),len(E),triangle_free=not any(nx.triangles(b).values()),bipartite=nx.is_bipartite(b))
         active_source='initial'; hitting_records=[]; guided_records=[]; exchange_records=[]; ilp_records=[]
         def remember(w,source):
@@ -156,31 +166,36 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
                 if check(cand,True)[0]: return cand if len(cand)>=len(F) else F
             return F
         # Always have a valid spanning forest, even with exhausted optimization budget.
-        F=set(es(nx.minimum_spanning_tree(b))); cached=None
-        if warm_set:
-            w_cand=set(warm_set)&E
-            if len(w_cand)>len(F) and check(w_cand)[0]: F=w_cand; stats['warm_starts']+=1
-        if reuse and 'incremental' not in disabled:
-            with _LOCK:
-                cached=_CACHE.get(key)
-                if cached: _CACHE.move_to_end(key)
-                else:
-                    # Reuse only edges/certificates still present; validate warm start independently.
-                    matches=[(len(E.intersection(k[1])),v) for k,v in _CACHE.items() if set(k[0])==V]
-                    warm=max(matches,key=lambda t:t[0])[1] if matches else None
-            if cached:
-                f,u,ws=cached
-                if len(f)>=len(F): F=set(f)
-                ledger.feasible(len(F)); ledger.cached(u); stats['block_cache_hits']+=1
-                for w in ws: remember(w,'cache')
-            elif warm:
-                f,_,ws=warm
-                for w in ws:
-                    if w<=E: remember(w,'cache')
-                cand=set(f)&E
-                if len(cand)>len(F) and check(cand)[0]: F=cand; stats['warm_starts']+=1
-        # Do not extract a costly counterexample when the search budget is exhausted.
-        ok,w=check(E,time.monotonic()<end)
+        F=set(es(nx.minimum_spanning_tree(b)))
+        incremental['skipped_search']=skip_search
+        incremental['warm_start_gain']=0
+        for w in sorted(witnesses,key=lambda w:(len(w),tuple(sorted(w)))):
+            remember(w,'cache')
+        stats['reused_certificates']+=len(witnesses)
+        stats['discarded_certificates']+=incremental['discarded_certificates']
+        if cached:
+            _CACHE.touch(key)
+            F=set(cached.kept) if len(cached.kept)>=len(F) else F
+            ledger.feasible(len(F)); ledger.cached(cached.upper)
+            stats['block_cache_hits']+=1
+            if skip_search: stats['optimal_blocks_reused']+=1
+        elif fragments or warm_set:
+            before=len(F)
+            if warm_set: fragments.append(warm_set&E)
+            # Warm start recovery receives a small portion of this block's budget.
+            now=time.monotonic()
+            F=restore_candidate(F,fragments,E,check,now+max(0,end-now)*.20,time.monotonic)
+            incremental['warm_start_gain']=len(F)-before
+            if len(F)>before: stats['warm_starts']+=1
+        if cached and warm_set and not skip_search:
+            w_cand=warm_set&E
+            if len(w_cand)>len(F) and check(w_cand)[0]: F=set(w_cand); stats['warm_starts']+=1
+        # Identical proven-optimal blocks require no new search/oracle request.
+        # The final assembled graph still gets an independent planarity check.
+        if skip_search:
+            ok=len(F)==len(E); w=frozenset()
+        else:
+            ok,w=check(E,time.monotonic()<end)
         baseline_records=[]
         if ok: F=set(E); ledger.planar_original()
         elif 'baselines' not in disabled and len(F)<bound() and time.monotonic()<end:
@@ -287,14 +302,12 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
         best=batch(best,sorted(E-best)); ledger.feasible(len(best)); ub=bound()
         if len(best)>ub: raise RuntimeError('Tutarsız üst sınır')
         all_kept.update(best); total_bound+=ub
-        reports.append({'block':bi+1,'nodes':len(V),'edges':len(E),'kept':len(best),'upper':ub,'certificates':len(conflicts),'conflict_hypergraph':conflicts.summary(),'hitting_set':hitting_records,'guided_delta':guided_records,'multi_exchange':exchange_records,'local_ilp':ilp_records,'controller':controller.summary(),'optimality':ledger.summary(),'cache_hit':bool(cached),'baseline_kept':baseline_kept,'baseline_candidates':baseline_records,'heatmap':[[list(e),c] for e,c in conflicts.heat().most_common(12)]})
-        if reuse and 'incremental' not in disabled:
-            with _LOCK:
-                _CACHE[key]=(frozenset(best),ub,frozenset(conflicts.certificates())); _CACHE.move_to_end(key)
-                while len(_CACHE)>_MAX_CACHE: _CACHE.popitem(last=False)
+        reports.append({'block':bi+1,'nodes':len(V),'edges':len(E),'kept':len(best),'upper':ub,'certificates':len(conflicts),'conflict_hypergraph':conflicts.summary(),'hitting_set':hitting_records,'guided_delta':guided_records,'multi_exchange':exchange_records,'local_ilp':ilp_records,'controller':controller.summary(),'optimality':ledger.summary(),'cache_hit':bool(cached),'incremental':incremental,'baseline_kept':baseline_kept,'baseline_candidates':baseline_records,'heatmap':[[list(e),c] for e,c in conflicts.heat().most_common(12)]})
+        if use_cache:
+            _CACHE.store(key,best,ub,conflicts.certificates())
     h=graph(g,all_kept)
     stats['planarity_calls']+=1
     if not nx.check_planarity(h)[0]: raise RuntimeError('Blok birleşimi geçersiz')
     proof=aggregate([b['optimality'] for b in reports])
     if proof['lower_bound']!=len(all_kept) or proof['upper_bound']!=total_bound: raise RuntimeError('Tutarsız blok sınır toplamı')
-    return h,{'algorithm':'K-ADAPT V4','optimality':proof,'strategy':strategy,'seed':seed,'upper_bound':total_bound,'lower_bound':len(all_kept),'baseline_lower_bound':baseline_total,'baseline_gain':len(all_kept)-baseline_total,'optimal':len(all_kept)==total_bound,'gap_edges':total_bound-len(all_kept),'blocks':reports,'operators':ops,'trace':trace,'counters':dict(stats),'optimization_seconds':round(time.monotonic()-start,5),'budget_exceeded':time.monotonic()>deadline,'note':'Soft deadline; final trace and drawing are separate. Global bound is sum of valid block bounds.'}
+    return h,{'algorithm':'K-ADAPT V4','optimality':proof,'strategy':strategy,'seed':seed,'upper_bound':total_bound,'lower_bound':len(all_kept),'baseline_lower_bound':baseline_total,'baseline_gain':len(all_kept)-baseline_total,'optimal':len(all_kept)==total_bound,'gap_edges':total_bound-len(all_kept),'blocks':reports,'incremental':{'enabled':use_cache,'snapshot_blocks':len(snapshot),'identical_blocks':sum(b['incremental']['kind']=='identical' for b in reports),'overlap_blocks':sum(b['incremental']['kind']=='overlap' for b in reports),'new_blocks':sum(b['incremental']['kind']=='new' for b in reports),'skipped_optimal_blocks':sum(b['incremental']['skipped_search'] for b in reports)},'operators':ops,'trace':trace,'counters':dict(stats),'optimization_seconds':round(time.monotonic()-start,5),'budget_exceeded':time.monotonic()>deadline,'note':'Soft deadline; final trace and drawing are separate. Global bound is sum of valid block bounds.'}
