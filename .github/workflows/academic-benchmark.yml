@@ -20,6 +20,16 @@ jobs:
       - run: python -m pip install -r requirements.txt
       - run: python -m unittest tests.test_academic_benchmark -v
       - run: python benchmarks/academic_benchmark.py --output results/ci --graph K5 --graph karate --seeds 0,1 --budgets 0.25 --modes kadapt,greedy,ldt,delta,without_hitting_set
+      - name: R14.03 witness budget tests
+        run: python -m unittest tests.test_witness_budget -v
+      - name: R14.03 paired real trials
+        run: python benchmarks/witness_budget_benchmark.py --output results/r14-witness --graph les_miserables --graph karate --graph "K5 + K3,3" --budgets 0.25,1 --seeds 0,1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r14-witness-budget-comparison
+          path: results/r14-witness/
+          if-no-files-found: warn
       - name: R14.02 block budget tests
         run: python -m unittest tests.test_block_budget -v
       - name: R14.02 paired real trials
