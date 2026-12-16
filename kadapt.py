@@ -12,6 +12,7 @@ from engel_delta import guided_delta
 from coklu_kenar_degisim import multi_edge_exchange
 from engel_ilp import repair_region
 from adaptif_kontrolcu import AdaptiveController
+from optimalite import BoundLedger, aggregate
 
 _CACHE=OrderedDict(); _LOCK=threading.Lock(); _MAX_CACHE=128
 
@@ -95,8 +96,7 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
     blocks.sort(key=lambda b:(-b.number_of_edges(), sorted(b)))
     for bi,b in enumerate(blocks):
         V=set(b); E=es(b); key=(tuple(sorted(V)),tuple(sorted(E))); conflicts=ConflictHypergraph(E); checkcache={}; blockstart=time.monotonic(); end=blockstart+max(0,deadline-blockstart)/(len(blocks)-bi)
-        upper=min(len(E),max(0,3*len(V)-6)) if len(V)>=3 else len(E)
-        if len(V)>=3 and nx.is_bipartite(b): upper=min(upper,2*len(V)-4)
+        ledger=BoundLedger(len(V),len(E),triangle_free=not any(nx.triangles(b).values()),bipartite=nx.is_bipartite(b))
         active_source='initial'; hitting_records=[]; guided_records=[]; exchange_records=[]; ilp_records=[]
         def remember(w,source):
             if w and conflicts.add(w,source): stats['certificates']+=1
@@ -119,7 +119,7 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
             if len(checkcache)<4000: checkcache[F]=(ok,w)
             return ok,w
         def bound():
-            return min(upper,len(E)-len(conflicts.packing()))
+            return ledger.conflicts(conflicts)
         def batch(F, order, until=None):
             F=set(F); queue=[list(order)]
             until=end if until is None else min(end,until)
@@ -132,23 +132,25 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
             return F
         def exact(F, until):
             # Global block relaxation only. Regional repair never updates this bound.
-            nonlocal upper
+            ledger.feasible(len(F))
             import numpy as np
             from scipy.optimize import milp,Bounds,LinearConstraint
-            from scipy.sparse import csr_matrix
+            from scipy.sparse import coo_matrix
             edges=sorted(E); n=len(edges); idx={e:i for i,e in enumerate(edges)}
             lo=np.zeros(n); hi=np.ones(n)
             while time.monotonic()<until:
                 # Valid certificate cuts and Euler edge cap (also valid in a local subproblem).
-                ws=conflicts.certificates(); rows=np.zeros((len(ws)+1,n)); rows[0,:]=1
-                caps=[upper]
+                ws=conflicts.certificates()
+                rr=[0]*n; cc=list(range(n)); caps=[bound()]
                 for i,w in enumerate(ws,1):
-                    for e in w: rows[i,idx[e]]=1
+                    for e in sorted(w): rr.append(i); cc.append(idx[e])
                     caps.append(len(w)-1)
-                r=milp(-np.ones(n),integrality=np.ones(n),bounds=Bounds(lo,hi),constraints=LinearConstraint(csr_matrix(rows),-np.inf,np.array(caps)),options={'time_limit':max(.001,until-time.monotonic()),'mip_rel_gap':0})
+                rows=coo_matrix((np.ones(len(rr)),(rr,cc)),shape=(len(ws)+1,n)).tocsr()
+                if time.monotonic()>=until: break
+                r=milp(-np.ones(n),integrality=np.ones(n),bounds=Bounds(lo,hi),constraints=LinearConstraint(rows,-np.inf,np.array(caps)),options={'time_limit':max(.001,until-time.monotonic()),'mip_rel_gap':0})
                 stats['milp_calls']+=1
                 dual=getattr(r,'mip_dual_bound',None)
-                if dual is not None and math.isfinite(dual): upper=min(upper,math.floor(-dual+1e-6))
+                if dual is not None and not ledger.global_dual(dual,r.status): stats['ignored_global_duals']+=1
                 if r.x is None: break
                 cand={e for i,e in enumerate(edges) if r.x[i]>.5}
                 if check(cand,True)[0]: return cand if len(cand)>=len(F) else F
@@ -169,7 +171,7 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
             if cached:
                 f,u,ws=cached
                 if len(f)>=len(F): F=set(f)
-                upper=min(upper,u); stats['block_cache_hits']+=1
+                ledger.feasible(len(F)); ledger.cached(u); stats['block_cache_hits']+=1
                 for w in ws: remember(w,'cache')
             elif warm:
                 f,_,ws=warm
@@ -180,7 +182,7 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
         # Do not extract a costly counterexample when the search budget is exhausted.
         ok,w=check(E,time.monotonic()<end)
         baseline_records=[]
-        if ok: F=set(E); upper=len(E)
+        if ok: F=set(E); ledger.planar_original()
         elif 'baselines' not in disabled and len(F)<bound() and time.monotonic()<end:
             now=time.monotonic()
             # Reserve the remaining 55% for the shared adaptive search.
@@ -189,6 +191,7 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
                 return check(es(h),time.monotonic()<until,source='baseline_'+name)
             F,baseline_records=baseline_portfolio(b,F,now+max(0,end-now)*.45,iterations,rng,check,bound,stats,disabled,research_oracle)
             active_source='initial'
+        ledger.feasible(len(F))
         baseline_kept=len(F); baseline_total+=baseline_kept
         if not ok and len(F)<bound() and time.monotonic()<end:
             # Conflict-guided deletion then batch completion; every saved witness is an original subgraph.
@@ -200,6 +203,7 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
                     break
                 heat=conflicts.heat(); e=max(w,key=lambda e:(heat[e],b.degree(e[0])+b.degree(e[1]),e)); cand.remove(e)
             heat=conflicts.heat(); F=batch(F,sorted(E-F,key=lambda e:(heat[e],e)))
+        ledger.feasible(len(F))
         best=set(F); current=set(F); names=['hitting_set','guided_delta','multi_exchange','batch','exchange','destroy_repair','ldt','local_ilp','global_ilp']; names=[n for n in names if n not in disabled and (strategy!='fast' or 'ilp' not in n)]
         controller=AdaptiveController(names,strategy)
         for i in range(max(0,iterations)):
@@ -215,7 +219,7 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
             rng.shuffle(missing)
             if name=='hitting_set':
                 cand,lower,records=repair_with_hitting_set(conflicts,E,best,until,check,exact=strategy!='fast')
-                upper=min(upper,len(E)-lower)
+                ledger.hitting_set(lower)
                 stats['hitting_set_rounds']+=len(records)
                 stats['hitting_set_states']+=sum(r['states'] for r in records)
                 if len(hitting_records)<100: hitting_records.extend(records[:100-len(hitting_records)])
@@ -268,6 +272,7 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
             if not check(cand)[0]: stats['rejected_candidates']+=1; cand=base
             if len(cand)>=len(current) or (name=='destroy_repair' and len(cand)>=len(best)-2): current=set(cand)
             if len(cand)>len(best): best=set(cand)
+            ledger.feasible(len(best))
             new_bound=bound(); dt=time.monotonic()-t; gain=len(best)-old
             bound_gain=max(0,old_bound-new_bound)
             new_certs=len(conflicts)-old_certs
@@ -279,10 +284,10 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
             if len(trace)<300: trace.append({'block':bi+1,'operator':name,'kept':len(best),'upper':new_bound,'gain':gain,'seconds':round(time.monotonic()-start,5),'selection_reason':selection_reason,'selection_score':score,'allocated_seconds':allocated,'elapsed_seconds':dt,'reward':reward,'bound_gain':bound_gain,'new_certificates':new_certs,'oracle_requests':requests,'planarity_calls':calls,'milp_calls':milps})
         # Keep a maximal feasible result when budget permits; no optimum claim without valid bound.
         active_source='completion'
-        best=batch(best,sorted(E-best)); ub=bound()
+        best=batch(best,sorted(E-best)); ledger.feasible(len(best)); ub=bound()
         if len(best)>ub: raise RuntimeError('Tutarsız üst sınır')
         all_kept.update(best); total_bound+=ub
-        reports.append({'block':bi+1,'nodes':len(V),'edges':len(E),'kept':len(best),'upper':ub,'certificates':len(conflicts),'conflict_hypergraph':conflicts.summary(),'hitting_set':hitting_records,'guided_delta':guided_records,'multi_exchange':exchange_records,'local_ilp':ilp_records,'controller':controller.summary(),'cache_hit':bool(cached),'baseline_kept':baseline_kept,'baseline_candidates':baseline_records,'heatmap':[[list(e),c] for e,c in conflicts.heat().most_common(12)]})
+        reports.append({'block':bi+1,'nodes':len(V),'edges':len(E),'kept':len(best),'upper':ub,'certificates':len(conflicts),'conflict_hypergraph':conflicts.summary(),'hitting_set':hitting_records,'guided_delta':guided_records,'multi_exchange':exchange_records,'local_ilp':ilp_records,'controller':controller.summary(),'optimality':ledger.summary(),'cache_hit':bool(cached),'baseline_kept':baseline_kept,'baseline_candidates':baseline_records,'heatmap':[[list(e),c] for e,c in conflicts.heat().most_common(12)]})
         if reuse and 'incremental' not in disabled:
             with _LOCK:
                 _CACHE[key]=(frozenset(best),ub,frozenset(conflicts.certificates())); _CACHE.move_to_end(key)
@@ -290,4 +295,6 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
     h=graph(g,all_kept)
     stats['planarity_calls']+=1
     if not nx.check_planarity(h)[0]: raise RuntimeError('Blok birleşimi geçersiz')
-    return h,{'algorithm':'K-ADAPT V4','strategy':strategy,'seed':seed,'upper_bound':total_bound,'lower_bound':len(all_kept),'baseline_lower_bound':baseline_total,'baseline_gain':len(all_kept)-baseline_total,'optimal':len(all_kept)==total_bound,'gap_edges':total_bound-len(all_kept),'blocks':reports,'operators':ops,'trace':trace,'counters':dict(stats),'optimization_seconds':round(time.monotonic()-start,5),'budget_exceeded':time.monotonic()>deadline,'note':'Soft deadline; final trace and drawing are separate. Global bound is sum of valid block bounds.'}
+    proof=aggregate([b['optimality'] for b in reports])
+    if proof['lower_bound']!=len(all_kept) or proof['upper_bound']!=total_bound: raise RuntimeError('Tutarsız blok sınır toplamı')
+    return h,{'algorithm':'K-ADAPT V4','optimality':proof,'strategy':strategy,'seed':seed,'upper_bound':total_bound,'lower_bound':len(all_kept),'baseline_lower_bound':baseline_total,'baseline_gain':len(all_kept)-baseline_total,'optimal':len(all_kept)==total_bound,'gap_edges':total_bound-len(all_kept),'blocks':reports,'operators':ops,'trace':trace,'counters':dict(stats),'optimization_seconds':round(time.monotonic()-start,5),'budget_exceeded':time.monotonic()>deadline,'note':'Soft deadline; final trace and drawing are separate. Global bound is sum of valid block bounds.'}
