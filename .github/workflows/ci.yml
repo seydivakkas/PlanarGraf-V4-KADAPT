@@ -41,7 +41,7 @@ jobs:
         run: python -m unittest tests.test_kadapt -v
 
       - name: V2/V3 regresyon ve araştırma motoru testleri
-        run: python -m unittest tests.test_motor tests.test_arastirma tests.test_r15_core -v
+        run: python -m unittest tests.test_motor tests.test_arastirma tests.test_r15_core tests.test_r15_anytime -v
 
       - name: Yerel HTTP sunucu duman testi
         run: |
