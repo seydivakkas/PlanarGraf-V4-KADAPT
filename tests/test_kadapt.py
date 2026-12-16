@@ -484,4 +484,69 @@ class KAdaptTest(unittest.TestCase):
             self.assertGreaterEqual(row['reward'],0)
             self.assertLessEqual(row['planarity_calls'],row['oracle_requests'])
             self.assertGreaterEqual(row['bound_gain'],0)
+    def test_optimality_fractional_packing(self):
+        from optimalite import fractional_packing
+        a,b,c=('1','2'),('1','3'),('2','3')
+        rows=[{a,b},{a,c},{b,c}]
+        result=fractional_packing(rows)
+        self.assertEqual(result['lower_bound'],2)
+        usage={}
+        for row in result['weights']:
+            for e in map(tuple,row['edges']):
+                usage[e]=usage.get(e,0)+row['units']
+        self.assertTrue(all(x<=result['scale'] for x in usage.values()))
+        self.assertEqual(sum(r['units'] for r in result['weights']),result['units'])
+        self.assertEqual(fractional_packing([])['lower_bound'],0)
+    def test_optimality_ledger_sources_and_scope(self):
+        from optimalite import BoundLedger,aggregate
+        ledger=BoundLedger(6,15)
+        ledger.feasible(10)
+        self.assertEqual(ledger.upper,12)
+        self.assertFalse(ledger.global_dual(-10,0,scope='local'))
+        self.assertFalse(ledger.global_dual(float('nan'),0))
+        self.assertFalse(ledger.global_dual(-9,0))
+        self.assertEqual(ledger.upper,12)
+        self.assertTrue(ledger.global_dual(-10.2,1))
+        self.assertEqual(ledger.upper,11)
+        ledger.hitting_set(4)
+        ledger.feasible(11)
+        result=ledger.summary()
+        self.assertTrue(result['optimal'])
+        self.assertEqual(result['proof_kind'],'combinatorial')
+        self.assertEqual(result['gap_edges'],0)
+        with self.assertRaises(RuntimeError): ledger.feasible(12)
+        self.assertEqual(aggregate([result,result])['upper_bound'],22)
+        self.assertTrue(aggregate([])['optimal'])
+        self.assertEqual(BoundLedger(7,15,triangle_free=True).upper,10)
+    def test_optimality_real_blocks_and_cache(self):
+        clear_cache()
+        g=ornek('K5 + K3,3')
+        for _ in range(2):
+            h,r=optimize(g,time.monotonic()+2,20,reuse=True)
+            self.verify(g,h,r)
+            self.assertEqual(r['optimality']['upper_bound'],r['upper_bound'])
+            self.assertEqual(r['optimality']['lower_bound'],len(h.edges))
+            self.assertEqual(r['optimality']['optimal'],r['optimal'])
+            for b in r['blocks']:
+                o=b['optimality']
+                self.assertEqual(o['lower_bound'],b['kept'])
+                self.assertEqual(o['upper_bound'],min(o['sources'].values()))
+                self.assertEqual(o['upper_bound'],b['upper'])
+                for step in o['history']:
+                    self.assertLess(step['upper'],step['previous'])
+                if b['cache_hit']: self.assertIn('identical_block_cache',o['sources'])
+        self.assertEqual(len(h.edges),17)
+    def test_optimality_bounds_on_small_real_graphs(self):
+        # Independent optimum enumeration, check every reported upper bound.
+        for g in nx.graph_atlas_g():
+            if len(g)>6 or nx.check_planarity(g)[0]: continue
+            g=nx.relabel_nodes(g,str)
+            E=sorted(es(g))
+            opt=next(len(E)-k for k in range(len(E)+1)
+                     if any(nx.check_planarity(graph(g,set(E)-set(r)))[0]
+                            for r in itertools.combinations(E,k)))
+            h,r=optimize(g,time.monotonic()+.5,6,reuse=False,strategy='fast')
+            self.verify(g,h,r)
+            self.assertGreaterEqual(r['optimality']['upper_bound'],opt)
+            if r['optimality']['optimal']: self.assertEqual(len(h.edges),opt)
 if __name__=='__main__': unittest.main(verbosity=2)
