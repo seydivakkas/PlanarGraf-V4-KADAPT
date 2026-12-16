@@ -17,6 +17,7 @@ from artimli_optimizasyon import IncrementalCache, reuse_plan, restore_candidate
 from surum import ALGORITHM
 from blok_butcesi import prepare_budget, allocation
 from engel_butcesi import WitnessBudget
+from baslangic_portfoyu import PortfolioScheduler
 
 _CACHE=IncrementalCache(128)
 
@@ -53,16 +54,28 @@ def greedy_seed(b, fallback, deadline, check):
     return set(fallback)
 
 
-def baseline_portfolio(b, incumbent, deadline, iterations, rng, check, bound, stats, disabled=(), research_oracle=None):
+def baseline_portfolio(b, incumbent, deadline, iterations, rng, check, bound, stats, disabled=(), research_oracle=None, policy='fixed'):
     """Keep the best validated candidate. All search time is inside the caller's soft budget.
     Reference methods are run on this block, not independent full-graph runs.
     """
     E=set(es(b)); best=set(incumbent); records=[]
     names=[n for n in ('ldt','delta','multistart','greedy') if n not in disabled]
-    for i,name in enumerate(names):
+    if policy not in ('fixed','adaptive'): raise ValueError('Geçersiz portföy politikası')
+    initial=len(best)
+    scheduler=PortfolioScheduler(names,len(E),max(0.,deadline-time.monotonic()))
+    for i in range(len(names)*(2 if policy=='adaptive' else 1)):
         t=time.monotonic()
         if t>=deadline or len(best)>=bound(): break
-        until=t+(deadline-t)/(len(names)-i)
+        if policy=='fixed':
+            name=names[i]; allocated=(deadline-t)/(len(names)-i); reason='fixed'
+        else:
+            decision=scheduler.choose(deadline-t)
+            if decision is None: break
+            name,allocated,reason=decision
+        until=min(deadline,t+allocated)
+        old=len(best)
+        before_calls=stats['planarity_calls']
+        before_requests=stats['oracle_requests']
         if name=='greedy':
             candidate=greedy_seed(b,best,until,check)
         elif name in ('ldt','delta'):
@@ -75,26 +88,36 @@ def baseline_portfolio(b, incumbent, deadline, iterations, rng, check, bound, st
             stats['baseline_planarity_calls']+=stats['planarity_calls']-before
             candidate=set(es(h)) if set(h)==set(b) else None
         else:
-            candidate=set(best)
+            candidate=None if policy=='adaptive' else set(best)
             for _ in range(3):
                 if time.monotonic()>=until: break
                 order=sorted(E); rng.shuffle(order); trial=set()
                 for e in order:
                     if time.monotonic()>=until: break
                     if check(trial|{e})[0]: trial.add(e)
-                if len(trial)>len(candidate): candidate=trial
+                if candidate is None or len(trial)>len(candidate): candidate=trial
         valid=candidate is not None and candidate<=E and check(candidate)[0]
         improved=bool(valid and len(candidate)>len(best))
         if improved: best=set(candidate)
+        elapsed=time.monotonic()-t
+        gain=len(best)-old
+        quality=max(0,len(candidate)-initial) if valid else 0
+        # Greedy returns its fallback if interrupted; it is not a new candidate.
+        if name=='greedy' and not improved: quality=0
+        reward=scheduler.observe(name,elapsed,allocated,quality,gain,valid)
         records.append({'name':name,'valid':bool(valid),'kept':len(candidate) if valid else None,
-                        'improved':improved,'incumbent_kept':len(best),'seconds':round(time.monotonic()-t,5)})
+                        'improved':improved,'incumbent_kept':len(best),'seconds':round(elapsed,5),
+                        'allocated_seconds':allocated,'reason':reason,'reward':reward,'gain':gain,
+                        'planarity_calls':stats['planarity_calls']-before_calls,
+                        'oracle_requests':stats['oracle_requests']-before_requests})
     return best,records
 
 
-def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=True, disabled=(), warm_edges=None, block_budget='weighted', witness_policy='budgeted'):
+def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=True, disabled=(), warm_edges=None, block_budget='weighted', witness_policy='budgeted', portfolio_policy='adaptive'):
     if strategy not in ('fast','balanced','exact'): raise ValueError('Geçersiz K-ADAPT stratejisi')
     if block_budget not in ('equal','weighted'): raise ValueError('Geçersiz blok bütçe politikası')
     if witness_policy not in ('eager','budgeted'): raise ValueError('Geçersiz sertifika politikası')
+    if portfolio_policy not in ('fixed','adaptive'): raise ValueError('Geçersiz portföy politikası')
     rng=random.Random(seed); start=time.monotonic(); stats=Counter(); ops={}; trace=[]; reports=[]; all_kept=set(); total_bound=0; baseline_total=0
     disabled=set(disabled)
     warm_set=frozenset(kenar(*e) for e in warm_edges) if warm_edges else frozenset()
@@ -245,7 +268,7 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
             def research_oracle(h,name,until):
                 return check(es(h),False,source='baseline_'+name)
             witness_until=now+max(0,end-now)*.45
-            F,baseline_records=baseline_portfolio(b,F,witness_until,iterations,rng,check,bound,stats,disabled,research_oracle)
+            F,baseline_records=baseline_portfolio(b,F,witness_until,iterations,rng,check,bound,stats,disabled,research_oracle,policy=portfolio_policy)
             witness_until=end
             active_source='initial'
         # Learn the original witness after acquiring a feasible baseline, not before.
@@ -364,4 +387,4 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
     if not nx.check_planarity(h)[0]: raise RuntimeError('Blok birleşimi geçersiz')
     proof=aggregate([b['optimality'] for b in reports])
     if proof['lower_bound']!=len(all_kept) or proof['upper_bound']!=total_bound: raise RuntimeError('Tutarsız blok sınır toplamı')
-    return h,{'algorithm':ALGORITHM,'witness_policy':witness_policy,'block_budget':{'policy':block_budget,'classification_seconds':classification_seconds,'preclassified_planar':sum(x['classification']=='planar' for x in schedule),'preclassified_nonplanar':sum(x['classification']=='nonplanar' for x in schedule),'cached_optimal':sum(x['classification']=='cached_optimal' for x in schedule)},'optimality':proof,'strategy':strategy,'seed':seed,'upper_bound':total_bound,'lower_bound':len(all_kept),'baseline_lower_bound':baseline_total,'baseline_gain':len(all_kept)-baseline_total,'optimal':len(all_kept)==total_bound,'gap_edges':total_bound-len(all_kept),'blocks':reports,'incremental':{'enabled':use_cache,'snapshot_blocks':len(snapshot),'identical_blocks':sum(b['incremental']['kind']=='identical' for b in reports),'overlap_blocks':sum(b['incremental']['kind']=='overlap' for b in reports),'new_blocks':sum(b['incremental']['kind']=='new' for b in reports),'skipped_optimal_blocks':sum(b['incremental']['skipped_search'] for b in reports)},'operators':ops,'trace':trace,'counters':dict(stats),'optimization_seconds':round(time.monotonic()-start,5),'budget_exceeded':time.monotonic()>deadline,'note':'Soft deadline; final trace and drawing are separate. Global bound is sum of valid block bounds.'}
+    return h,{'algorithm':ALGORITHM,'portfolio_policy':portfolio_policy,'witness_policy':witness_policy,'block_budget':{'policy':block_budget,'classification_seconds':classification_seconds,'preclassified_planar':sum(x['classification']=='planar' for x in schedule),'preclassified_nonplanar':sum(x['classification']=='nonplanar' for x in schedule),'cached_optimal':sum(x['classification']=='cached_optimal' for x in schedule)},'optimality':proof,'strategy':strategy,'seed':seed,'upper_bound':total_bound,'lower_bound':len(all_kept),'baseline_lower_bound':baseline_total,'baseline_gain':len(all_kept)-baseline_total,'optimal':len(all_kept)==total_bound,'gap_edges':total_bound-len(all_kept),'blocks':reports,'incremental':{'enabled':use_cache,'snapshot_blocks':len(snapshot),'identical_blocks':sum(b['incremental']['kind']=='identical' for b in reports),'overlap_blocks':sum(b['incremental']['kind']=='overlap' for b in reports),'new_blocks':sum(b['incremental']['kind']=='new' for b in reports),'skipped_optimal_blocks':sum(b['incremental']['skipped_search'] for b in reports)},'operators':ops,'trace':trace,'counters':dict(stats),'optimization_seconds':round(time.monotonic()-start,5),'budget_exceeded':time.monotonic()>deadline,'note':'Soft deadline; final trace and drawing are separate. Global bound is sum of valid block bounds.'}
