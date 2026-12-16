@@ -266,3 +266,8 @@ Uygulama sürümü 5.0.0, araştırma algoritması K-ADAPT V2 olarak adlandırı
 ### R14.06 — Performance regression
 
 Aynı ortamda gerçek R13 kaynak sürümü, beş kümülatif politika ve LDT/Delta referansları karşılaştırılır. Ayrı enstrümantasyonlu koşular gerçek global feasible incumbent kayıtlarını üretir; bağımsız bütçe noktaları anytime izi olarak sunulmaz. Yeni sentetik test grafı örnekleri geliştirme graflarından ayrı etiketlenir. [Deney protokolü](docs/R14_06_REGRESSION.md).
+
+
+### R14.07 — Frozen full academic benchmark
+
+Ayrı araştırma workflow'u 3.825 orijinal ve 1.020 yeni sentetik test deneyi çalıştırır. Aynı seri ortam, ayrı cohort istatistikleri, bağımsız kenar/planarlık denetimi ve ham kayıtlar; tam rapor yalnız eksiksiz ve geçerli matristen üretilir. [R14.07 protokolü](docs/R14_07_FULL_ACADEMIC.md). Release veya performans üstünlüğü iddiası yoktur.
