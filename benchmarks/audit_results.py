@@ -6,7 +6,10 @@ import itertools
 import json
 import math
 import networkx as nx
-from academic_benchmark import datasets,digest,es,graph,summarize
+if __package__:
+    from .academic_benchmark import datasets,digest,es,graph,summarize
+else:
+    from academic_benchmark import datasets,digest,es,graph,summarize
 
 
 def audit(path):
@@ -23,10 +26,13 @@ def audit(path):
         k=(r['graph'],r['budget'],r['seed'],r['mode'])
         if k not in expected or k in seen or not r['valid']: raise ValueError('Invalid/duplicate/unexpected run: '+str(k))
         seen.add(k); g=graphs[r['graph']]; kept=frozenset(map(tuple,r['kept_edges']))
+        if len(kept)!=len(r['kept_edges']): raise ValueError('Duplicate kept edge')
         if r['graph_sha256']!=digest(g) or r['n']!=len(g) or r['m']!=len(g.edges): raise ValueError('Input mismatch')
         if not kept<=es(g) or len(kept)!=r['kept'] or r['removed']+r['kept']!=len(g.edges): raise ValueError('Edge mismatch')
         if hashlib.sha256(json.dumps(sorted(kept)).encode()).hexdigest()!=r['kept_sha256']: raise ValueError('Result hash mismatch')
         if not nx.check_planarity(graph(g,kept))[0]: raise ValueError('Nonplanar result')
+        if abs(r['kept_fraction']-len(kept)/max(1,len(g.edges)))>1e-12: raise ValueError('Fraction mismatch')
+        if r['gap']!=(None if r['upper'] is None else r['upper']-len(kept)): raise ValueError('Gap mismatch')
         if r['upper'] is not None and not r['kept']<=r['upper']<=r['m']: raise ValueError('Bound mismatch')
         for field in ('seconds','verification_seconds','budget_overrun'):
             if not math.isfinite(r[field]) or r[field]<0: raise ValueError('Invalid measurement')

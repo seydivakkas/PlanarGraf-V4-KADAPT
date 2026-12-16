@@ -84,7 +84,7 @@ class KAdaptTest(unittest.TestCase):
             ok,c=nx.check_planarity(graph(g,edges),counterexample=witness)
             return ok,es(c) if not ok and witness else frozenset()
         best,records=baseline_portfolio(g,fallback,time.monotonic()+4,12,random.Random(42),check,lambda:len(g.edges)+1,Counter())
-        self.assertEqual([r['name'] for r in records],['greedy','ldt','delta','multistart'])
+        self.assertEqual([r['name'] for r in records],['ldt','delta','multistart','greedy'])
         self.assertTrue(all(r['valid'] for r in records))
         self.assertTrue(check(best)[0])
         self.assertTrue(best<=es(g))
@@ -609,4 +609,20 @@ class KAdaptTest(unittest.TestCase):
         self.assertEqual(len(cache.snapshot()[key].kept),9)
         self.assertEqual(cache.snapshot()[key].upper,9)
         cache.clear(); self.assertFalse(cache.snapshot())
+    def test_v5_baseline_before_witness_extraction(self):
+        from unittest.mock import patch
+        g=ornek('K5')
+        real=nx.check_planarity
+        events=[]
+        def oracle(h,*args,**kwargs):
+            events.append((len(h.edges),kwargs.get('counterexample',False)))
+            return real(h,*args,**kwargs)
+        with patch('kadapt.nx.check_planarity',side_effect=oracle):
+            h,r=optimize(g,time.monotonic()+3,20,reuse=False)
+        self.verify(g,h,r)
+        self.assertEqual(events[0],(10,False))
+        self.assertTrue(any(n==10 and witness for n,witness in events))
+        self.assertEqual(r['blocks'][0]['baseline_candidates'][0]['name'],'ldt')
+        self.assertEqual(r['algorithm'],'K-ADAPT V2')
+        self.assertEqual(len(h.edges),9)
 if __name__=='__main__': unittest.main(verbosity=2)

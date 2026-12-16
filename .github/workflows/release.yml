@@ -33,25 +33,25 @@ jobs:
         shell: pwsh
         run: |
           pyinstaller --noconfirm --clean --onefile --console `
-            --name "PlanarGraf-v$env:VERSION-Windows-x64" `
+            --name "PlanarGraf-v${env:VERSION}-Windows-x64" `
             --add-data "index.html;." `
             --collect-submodules scipy.optimize `
             --collect-data scipy.optimize `
             sunucu.py
       - name: Execute actual EXE
         shell: pwsh
-        run: python tests/release_smoke.py --exe "dist/PlanarGraf-v$env:VERSION-Windows-x64.exe"
+        run: python tests/release_smoke.py --exe "dist/PlanarGraf-v${env:VERSION}-Windows-x64.exe"
       - name: Portable ZIP and checksums
         shell: pwsh
         run: |
-          $stage = "release_dist/PlanarGraf-v$env:VERSION-Windows-Portable"
+          $stage = "release_dist/PlanarGraf-v${env:VERSION}-Windows-Portable"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item algoritma.py, arastirma.py, engel_hipergrafi.py, hitting_set.py, engel_delta.py, coklu_kenar_degisim.py, engel_ilp.py, adaptif_kontrolcu.py, optimalite.py, artimli_optimizasyon.py, kadapt.py, surum.py, sunucu.py, index.html, baslat.bat, requirements.txt, README.md, CHANGELOG.md, LICENSE -Destination $stage
           Copy-Item docs, benchmarks -Destination $stage -Recurse
-          $zip = "dist/PlanarGraf-v$env:VERSION-Windows-Portable.zip"
+          $zip = "dist/PlanarGraf-v${env:VERSION}-Windows-Portable.zip"
           Compress-Archive -Path $stage -DestinationPath $zip -Force
           Expand-Archive -Path $zip -DestinationPath verified_portable
-          python tests/release_smoke.py --source "verified_portable/PlanarGraf-v$env:VERSION-Windows-Portable/sunucu.py"
+          python tests/release_smoke.py --source "verified_portable/PlanarGraf-v${env:VERSION}-Windows-Portable/sunucu.py"
           if ($LASTEXITCODE -ne 0) { throw "Portable test failed" }
           $hashes = Get-ChildItem dist -File | ForEach-Object { "$( (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower() )  $($_.Name)" }
           $hashes | Out-File -FilePath "dist/SHA256SUMS.txt" -Encoding ascii
