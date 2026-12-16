@@ -10,6 +10,7 @@ from engel_hipergrafi import ConflictHypergraph
 from hitting_set import repair_with_hitting_set
 from engel_delta import guided_delta
 from coklu_kenar_degisim import multi_edge_exchange
+from engel_ilp import repair_region
 
 _CACHE=OrderedDict(); _LOCK=threading.Lock(); _MAX_CACHE=128
 
@@ -95,7 +96,7 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
         V=set(b); E=es(b); key=(tuple(sorted(V)),tuple(sorted(E))); conflicts=ConflictHypergraph(E); checkcache={}; blockstart=time.monotonic(); end=blockstart+max(0,deadline-blockstart)/(len(blocks)-bi)
         upper=min(len(E),max(0,3*len(V)-6)) if len(V)>=3 else len(E)
         if len(V)>=3 and nx.is_bipartite(b): upper=min(upper,2*len(V)-4)
-        active_source='initial'; hitting_records=[]; guided_records=[]; exchange_records=[]
+        active_source='initial'; hitting_records=[]; guided_records=[]; exchange_records=[]; ilp_records=[]
         def remember(w,source):
             if w and conflicts.add(w,source): stats['certificates']+=1
         def check(F, witness=False, source=None):
@@ -126,23 +127,14 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
                 elif len(part)>1:
                     mid=len(part)//2; queue.extend([part[mid:],part[:mid]])
             return F
-        def exact(F, local):
-            # A local solve freezes edges outside a sampled region. Its dual is NOT a global bound.
+        def exact(F):
+            # Global block relaxation only. Regional repair never updates this bound.
             nonlocal upper
             import numpy as np
             from scipy.optimize import milp,Bounds,LinearConstraint
             from scipy.sparse import csr_matrix
             edges=sorted(E); n=len(edges); idx={e:i for i,e in enumerate(edges)}
-            region=set(E)
-            if local:
-                missing=list(sorted(E-F)); rng.shuffle(missing); missing=missing[:6]
-                region=set(missing)
-                for w in conflicts.related(missing):
-                    region.update(w)
-                region.update(e for e in E if any(v in e for f in missing for v in f))
-                if len(region)>30: region=set(missing)|set(rng.sample(sorted(region-set(missing)),30-len(missing)))
             lo=np.zeros(n); hi=np.ones(n)
-            for e in E-region: lo[idx[e]]=hi[idx[e]]=int(e in F)
             until=min(end,time.monotonic()+max(.02,(end-time.monotonic())*(.8 if strategy=='exact' else .35)))
             while time.monotonic()<until:
                 # Valid certificate cuts and Euler edge cap (also valid in a local subproblem).
@@ -154,7 +146,7 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
                 r=milp(-np.ones(n),integrality=np.ones(n),bounds=Bounds(lo,hi),constraints=LinearConstraint(csr_matrix(rows),-np.inf,np.array(caps)),options={'time_limit':max(.001,until-time.monotonic()),'mip_rel_gap':0})
                 stats['milp_calls']+=1
                 dual=getattr(r,'mip_dual_bound',None)
-                if not local and dual is not None and math.isfinite(dual): upper=min(upper,math.floor(-dual+1e-6))
+                if dual is not None and math.isfinite(dual): upper=min(upper,math.floor(-dual+1e-6))
                 if r.x is None: break
                 cand={e for i,e in enumerate(edges) if r.x[i]>.5}
                 if check(cand,True)[0]: return cand if len(cand)>=len(F) else F
@@ -259,7 +251,19 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
                 cand=set(es(h))
                 stats['ldt_oracle_requests']+=meta['planarity_calls']
                 stats['ldt_planarity_calls']+=stats['planarity_calls']-before
-            else: cand=exact(base,name=='local_ilp')
+            elif name=='local_ilp':
+                now=time.monotonic()
+                until=min(end,now+max(0,end-now)*.35)
+                before=stats['planarity_calls']
+                cand,meta=repair_region(E,best,conflicts,until,check,bound(),
+                                        offset=localstats[name][0])
+                meta['planarity_calls']=stats['planarity_calls']-before
+                stats['milp_calls']+=meta['milp_calls']
+                stats['local_ilp_calls']+=meta['milp_calls']
+                stats['local_ilp_requests']+=meta['requests']
+                stats['local_ilp_planarity_calls']+=meta['planarity_calls']
+                if len(ilp_records)<100: ilp_records.append(meta)
+            else: cand=exact(best)
             if not check(cand)[0]: stats['rejected_candidates']+=1; cand=base
             if len(cand)>=len(current) or (name=='destroy_repair' and len(cand)>=len(best)-2): current=set(cand)
             if len(cand)>len(best): best=set(cand)
@@ -271,7 +275,7 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
         best=batch(best,sorted(E-best)); ub=bound()
         if len(best)>ub: raise RuntimeError('Tutarsız üst sınır')
         all_kept.update(best); total_bound+=ub
-        reports.append({'block':bi+1,'nodes':len(V),'edges':len(E),'kept':len(best),'upper':ub,'certificates':len(conflicts),'conflict_hypergraph':conflicts.summary(),'hitting_set':hitting_records,'guided_delta':guided_records,'multi_exchange':exchange_records,'cache_hit':bool(cached),'baseline_kept':baseline_kept,'baseline_candidates':baseline_records,'heatmap':[[list(e),c] for e,c in conflicts.heat().most_common(12)]})
+        reports.append({'block':bi+1,'nodes':len(V),'edges':len(E),'kept':len(best),'upper':ub,'certificates':len(conflicts),'conflict_hypergraph':conflicts.summary(),'hitting_set':hitting_records,'guided_delta':guided_records,'multi_exchange':exchange_records,'local_ilp':ilp_records,'cache_hit':bool(cached),'baseline_kept':baseline_kept,'baseline_candidates':baseline_records,'heatmap':[[list(e),c] for e,c in conflicts.heat().most_common(12)]})
         if reuse and 'incremental' not in disabled:
             with _LOCK:
                 _CACHE[key]=(frozenset(best),ub,frozenset(conflicts.certificates())); _CACHE.move_to_end(key)
