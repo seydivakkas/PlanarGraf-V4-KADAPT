@@ -113,13 +113,21 @@ def baseline_portfolio(b, incumbent, deadline, iterations, rng, check, bound, st
     return best,records
 
 
-def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=True, disabled=(), warm_edges=None, block_budget='weighted', witness_policy='budgeted', portfolio_policy='adaptive', controller_policy='contextual'):
+def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=True, disabled=(), warm_edges=None, block_budget='weighted', witness_policy='budgeted', portfolio_policy='adaptive', controller_policy='contextual', incumbent_observer=None):
     if strategy not in ('fast','balanced','exact'): raise ValueError('Geçersiz K-ADAPT stratejisi')
     if block_budget not in ('equal','weighted'): raise ValueError('Geçersiz blok bütçe politikası')
     if witness_policy not in ('eager','budgeted'): raise ValueError('Geçersiz sertifika politikası')
     if portfolio_policy not in ('fixed','adaptive'): raise ValueError('Geçersiz portföy politikası')
     if controller_policy not in ('legacy','contextual'): raise ValueError('Geçersiz kontrolcü politikası')
     rng=random.Random(seed); start=time.monotonic(); stats=Counter(); ops={}; trace=[]; reports=[]; all_kept=set(); total_bound=0; baseline_total=0
+    # Opt-in research checkpoints; no work on ordinary production runs.
+    observed=set(es(nx.minimum_spanning_tree(g))) if incumbent_observer is not None else None
+    if observed is not None: incumbent_observer(time.monotonic()-start,'forest',frozenset(observed))
+    def publish(E,F,phase):
+        if observed is None: return
+        if len(F)>len(observed.intersection(E)):
+            observed.difference_update(E); observed.update(F)
+            incumbent_observer(time.monotonic()-start,phase,frozenset(observed))
     disabled=set(disabled)
     warm_set=frozenset(kenar(*e) for e in warm_edges) if warm_edges else frozenset()
     use_cache=reuse and 'incremental' not in disabled
@@ -272,6 +280,7 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
             F,baseline_records=baseline_portfolio(b,F,witness_until,iterations,rng,check,bound,stats,disabled,research_oracle,policy=portfolio_policy)
             witness_until=end
             active_source='initial'
+        publish(E,F,'baseline')
         # Learn the original witness after acquiring a feasible baseline, not before.
         if not ok and not skip_search and time.monotonic()<end:
             check(E,True)
@@ -291,6 +300,7 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
                 heat=conflicts.heat(); e=max(w,key=lambda e:(heat[e],b.degree(e[0])+b.degree(e[1]),e)); cand.remove(e)
             heat=conflicts.heat(); F=batch(F,sorted(E-F,key=lambda e:(heat[e],e)),init_until)
         ledger.feasible(len(F))
+        publish(E,F,'initial_repair')
         best=set(F); current=set(F); names=['hitting_set','guided_delta','multi_exchange','batch','exchange','destroy_repair','ldt','local_ilp','global_ilp']; names=[n for n in names if n not in disabled and (strategy!='fast' or 'ilp' not in n)]
         controller=ContextController(names,strategy,len(E),max(0.,end-time.monotonic())) if controller_policy=='contextual' else AdaptiveController(names,strategy)
         for i in range(max(0,iterations)):
@@ -361,7 +371,9 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
             else: cand=exact(best,until)
             if not check(cand)[0]: stats['rejected_candidates']+=1; cand=base
             if len(cand)>=len(current) or (name=='destroy_repair' and len(cand)>=len(best)-2): current=set(cand)
-            if len(cand)>len(best): best=set(cand)
+            if len(cand)>len(best):
+                best=set(cand)
+                publish(E,best,name)
             ledger.feasible(len(best))
             new_bound=bound(); dt=time.monotonic()-t; gain=len(best)-old
             bound_gain=max(0,old_bound-new_bound)
@@ -377,6 +389,7 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
         witness_until=end
         best=batch(best,sorted(E-best)); ledger.feasible(len(best)); ub=bound()
         if len(best)>ub: raise RuntimeError('Tutarsız üst sınır')
+        publish(E,best,'block_completion')
         all_kept.update(best); total_bound+=ub
         budget_info['elapsed_seconds']=time.monotonic()-blockstart
         budget_info['overrun_seconds']=max(0.,budget_info['elapsed_seconds']-allocated)
@@ -386,6 +399,9 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
     h=graph(g,all_kept)
     stats['planarity_calls']+=1
     if not nx.check_planarity(h)[0]: raise RuntimeError('Blok birleşimi geçersiz')
+    if incumbent_observer is not None:
+        if observed!=all_kept and len(observed)!=len(all_kept): raise RuntimeError('Tutarsız anytime sonucu')
+        incumbent_observer(time.monotonic()-start,'final',frozenset(all_kept))
     proof=aggregate([b['optimality'] for b in reports])
     if proof['lower_bound']!=len(all_kept) or proof['upper_bound']!=total_bound: raise RuntimeError('Tutarsız blok sınır toplamı')
     return h,{'algorithm':ALGORITHM,'controller_policy':controller_policy,'portfolio_policy':portfolio_policy,'witness_policy':witness_policy,'block_budget':{'policy':block_budget,'classification_seconds':classification_seconds,'preclassified_planar':sum(x['classification']=='planar' for x in schedule),'preclassified_nonplanar':sum(x['classification']=='nonplanar' for x in schedule),'cached_optimal':sum(x['classification']=='cached_optimal' for x in schedule)},'optimality':proof,'strategy':strategy,'seed':seed,'upper_bound':total_bound,'lower_bound':len(all_kept),'baseline_lower_bound':baseline_total,'baseline_gain':len(all_kept)-baseline_total,'optimal':len(all_kept)==total_bound,'gap_edges':total_bound-len(all_kept),'blocks':reports,'incremental':{'enabled':use_cache,'snapshot_blocks':len(snapshot),'identical_blocks':sum(b['incremental']['kind']=='identical' for b in reports),'overlap_blocks':sum(b['incremental']['kind']=='overlap' for b in reports),'new_blocks':sum(b['incremental']['kind']=='new' for b in reports),'skipped_optimal_blocks':sum(b['incremental']['skipped_search'] for b in reports)},'operators':ops,'trace':trace,'counters':dict(stats),'optimization_seconds':round(time.monotonic()-start,5),'budget_exceeded':time.monotonic()>deadline,'note':'Soft deadline; final trace and drawing are separate. Global bound is sum of valid block bounds.'}

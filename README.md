@@ -261,3 +261,8 @@ Uygulama sürümü 5.0.0, araştırma algoritması K-ADAPT V2 olarak adlandırı
 ### R14.05 — Context-aware controller
 
 `controller_policy='contextual'` (default) adds gap-sensitive rewards, observed cost and EMA, short cooldown for repeated zero contributions, stagnation escape and a cumulative soft ILP time allowance. `legacy` preserves R08. No new mathematical bounds, no invalid candidate acceptance, no hard deadline. Prior weights and admission thresholds are exploratory; previous comparisons explicitly pin legacy. See [R14.05](docs/R14_05_CONTROLLER.md).
+
+
+### R14.06 — Performance regression
+
+Aynı ortamda gerçek R13 kaynak sürümü, beş kümülatif politika ve LDT/Delta referansları karşılaştırılır. Ayrı enstrümantasyonlu koşular gerçek global feasible incumbent kayıtlarını üretir; bağımsız bütçe noktaları anytime izi olarak sunulmaz. Yeni sentetik test grafı örnekleri geliştirme graflarından ayrı etiketlenir. [Deney protokolü](docs/R14_06_REGRESSION.md).

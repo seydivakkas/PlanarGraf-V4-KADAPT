@@ -11,15 +11,29 @@ jobs:
   benchmark:
     name: Academic benchmark acceptance
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: python -m pip install -r requirements.txt
       - run: python -m unittest tests.test_academic_benchmark -v
       - run: python benchmarks/academic_benchmark.py --output results/ci --graph K5 --graph karate --seeds 0,1 --budgets 0.25 --modes kadapt,greedy,ldt,delta,without_hitting_set
+      - name: R14.06 regression tests
+        run: python -m unittest tests.test_performance_regression -v
+      - name: R14.06 exact R13 checkout
+        run: git worktree add --detach ../r13-reference f4da7f2500032b1dc4af18d665907f498adffadf
+      - name: R14.06 cumulative real experiments
+        run: python benchmarks/performance_regression.py --r13-source ../r13-reference --output results/r14-regression --graph les_miserables --graph karate --graph WS-140601 --graph RR-140602 --budgets 0.25,1 --seeds 0,1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r14-regression-evidence
+          path: results/r14-regression/
+          if-no-files-found: warn
       - name: R14.05 controller tests
         run: python -m unittest tests.test_context_controller -v
       - name: R14.05 paired real trials
