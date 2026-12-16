@@ -12,11 +12,11 @@ else:
     from academic_benchmark import datasets,digest,es,graph,summarize
 
 
-def audit(path):
+def audit(path, dataset_rows=None):
     p=Path(path)
     manifest=json.loads((p/'manifest.json').read_text(encoding='utf-8'))
     rows=[json.loads(l) for l in (p/'runs.jsonl').read_text(encoding='utf-8').splitlines()]
-    graphs={name:g for name,g,_,_ in datasets()}
+    graphs={name:g for name,g,_,_ in (datasets() if dataset_rows is None else dataset_rows)}
     expected=set(itertools.product([d['name'] for d in manifest['datasets']],manifest['budgets'],manifest['seeds'],manifest['modes']))
     seen=set()
     for d in manifest['datasets']:
@@ -36,6 +36,7 @@ def audit(path):
         if r['upper'] is not None and not r['kept']<=r['upper']<=r['m']: raise ValueError('Bound mismatch')
         for field in ('seconds','verification_seconds','budget_overrun'):
             if not math.isfinite(r[field]) or r[field]<0: raise ValueError('Invalid measurement')
+        if abs(r['budget_overrun']-max(0.,r['seconds']-r['budget']))>1e-9: raise ValueError('Overrun mismatch')
     if seen!=expected: raise ValueError('Missing runs')
     saved=json.loads((p/'paired_statistics.json').read_text(encoding='utf-8'))
     if saved!=summarize(rows,manifest['seeds']): raise ValueError('Statistics mismatch')
