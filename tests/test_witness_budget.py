@@ -47,6 +47,22 @@ class WitnessBudgetTest(unittest.TestCase):
                         self.assertEqual(w['attempts'],w['completed']+w['interrupted'])
                         self.assertEqual(w['requests'],w['attempts']+w['deferred'])
 
+    def test_hitting_set_rejects_without_certificate(self):
+        from hitting_set import repair_with_hitting_set
+        g=nx.complete_graph(list('abcdef'))
+        E=es(g); pool=ConflictHypergraph(E)
+        pool.add(es(g.subgraph(list('abcde'))),'test')
+        base=es(nx.minimum_spanning_tree(g))
+        def boolean_only(F,witness=False):
+            return nx.check_planarity(graph(g,F))[0],frozenset()
+        best,lower,records=repair_with_hitting_set(pool,E,base,time.monotonic()+1,boolean_only)
+        self.assertEqual(best,set(base))
+        self.assertEqual(lower,1)
+        self.assertEqual(len(pool),1)
+        self.assertFalse(records[0]['candidate_planar'])
+        self.assertEqual(records[0]['stop_reason'],'no_witness')
+        self.assertEqual(records[0]['new_certificates'],0)
+
     def test_small_graph_bounds(self):
         for g in nx.graph_atlas_g():
             if len(g)>6 or nx.check_planarity(g)[0]: continue

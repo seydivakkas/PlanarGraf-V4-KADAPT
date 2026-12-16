@@ -119,6 +119,7 @@ def repair_with_hitting_set(pool, original, incumbent, deadline, check,
         deletion_lower = max(deletion_lower, result['lower_bound'])
         candidate = set(original-result['removed'])
         planar = None
+        witness_missing = False
         before = len(pool)
         if time.monotonic() < deadline:
             planar, witness = check(candidate, True)
@@ -130,13 +131,15 @@ def repair_with_hitting_set(pool, original, incumbent, deadline, check,
                     raise RuntimeError('Sertifika adayın altgrafı değil')
                 pool.add(witness, 'hitting_set')
             else:
-                raise RuntimeError('Düzlemsel olmayan aday için sertifika yok')
+                # Boolean rejection is conclusive even if extraction was deferred.
+                # No new cut; retain the valid incumbent and stop this round loop.
+                witness_missing = True
         records.append({'pool_size': result['certificate_count'],
                         'pool_optimal': result['optimal'],
                         'deletion_lower_bound': result['lower_bound'],
                         'cover_size': result['upper_bound'],
                         'removed': [list(e) for e in sorted(result['removed'])],
-                        'states': result['states'], 'stop_reason': result['stop_reason'],
+                        'states': result['states'], 'stop_reason': 'no_witness' if witness_missing else result['stop_reason'],
                         'candidate_planar': planar, 'candidate_kept': len(candidate),
                         'incumbent_kept': len(best),
                         'new_certificates': len(pool)-before,
