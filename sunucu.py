@@ -69,8 +69,9 @@ def run_custom_hybrid(g, start, budget, iterations, cfg, reuse_default=True):
         if rk.get('upper_bound') is not None:
             best_bound=rk['upper_bound'] if best_bound is None else min(best_bound,rk['upper_bound'])
         for k,v in rk.get('operators',{}).items():
-            rec=operators.setdefault(k,{'calls':0,'gain':0,'seconds':0.0})
-            rec['calls']+=v['calls']; rec['gain']+=v['gain']; rec['seconds']+=v['seconds']
+            rec=operators.setdefault(k,{})
+            for field,value in v.items():
+                if isinstance(value,(int,float)): rec[field]=rec.get(field,0)+value
         for k,v in rk.get('counters',{}).items(): counters[k]=counters.get(k,0)+v
         if len(trace)<300: trace.extend(rk.get('trace',[])[:max(0,300-len(trace))])
     # Stage 1: User-selected initial solver

@@ -11,6 +11,7 @@ from hitting_set import repair_with_hitting_set
 from engel_delta import guided_delta
 from coklu_kenar_degisim import multi_edge_exchange
 from engel_ilp import repair_region
+from adaptif_kontrolcu import AdaptiveController
 
 _CACHE=OrderedDict(); _LOCK=threading.Lock(); _MAX_CACHE=128
 
@@ -101,6 +102,7 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
             if w and conflicts.add(w,source): stats['certificates']+=1
         def check(F, witness=False, source=None):
             F=frozenset(F)
+            stats['oracle_requests']+=1
             source=source or active_source
             if 'memory' not in disabled:
                 w=conflicts.contained(F)
@@ -118,16 +120,17 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
             return ok,w
         def bound():
             return min(upper,len(E)-len(conflicts.packing()))
-        def batch(F, order):
+        def batch(F, order, until=None):
             F=set(F); queue=[list(order)]
-            while queue and time.monotonic()<end:
+            until=end if until is None else min(end,until)
+            while queue and time.monotonic()<until:
                 part=[e for e in queue.pop() if e not in F]
                 if not part: continue
                 if check(F.union(part),True)[0]: F.update(part)
                 elif len(part)>1:
                     mid=len(part)//2; queue.extend([part[mid:],part[:mid]])
             return F
-        def exact(F):
+        def exact(F, until):
             # Global block relaxation only. Regional repair never updates this bound.
             nonlocal upper
             import numpy as np
@@ -135,7 +138,6 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
             from scipy.sparse import csr_matrix
             edges=sorted(E); n=len(edges); idx={e:i for i,e in enumerate(edges)}
             lo=np.zeros(n); hi=np.ones(n)
-            until=min(end,time.monotonic()+max(.02,(end-time.monotonic())*(.8 if strategy=='exact' else .35)))
             while time.monotonic()<until:
                 # Valid certificate cuts and Euler edge cap (also valid in a local subproblem).
                 ws=conflicts.certificates(); rows=np.zeros((len(ws)+1,n)); rows[0,:]=1
@@ -199,22 +201,25 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
                 heat=conflicts.heat(); e=max(w,key=lambda e:(heat[e],b.degree(e[0])+b.degree(e[1]),e)); cand.remove(e)
             heat=conflicts.heat(); F=batch(F,sorted(E-F,key=lambda e:(heat[e],e)))
         best=set(F); current=set(F); names=['hitting_set','guided_delta','multi_exchange','batch','exchange','destroy_repair','ldt','local_ilp','global_ilp']; names=[n for n in names if n not in disabled and (strategy!='fast' or 'ilp' not in n)]
-        localstats={n:[0,0.] for n in names}
+        controller=AdaptiveController(names,strategy)
         for i in range(max(0,iterations)):
-            if not names or time.monotonic()>=end or len(best)>=bound(): break
-            if strategy=='exact' and 'global_ilp' in names and i==0: name='global_ilp'
-            else: name=max(names,key=lambda n:(float('inf') if localstats[n][0]==0 else localstats[n][1]/localstats[n][0]+math.sqrt(2*math.log(i+2)/localstats[n][0]),-names.index(n)))
+            t=time.monotonic(); old=len(best); old_bound=bound()
+            base=set(current); missing=sorted(E-base)
+            decision=controller.choose(end-t,old_bound-old,len(E-best),len(conflicts))
+            if decision is None: break
+            name,allocated,selection_reason,score=decision
+            until=min(end,t+allocated)
             active_source=name
-            t=time.monotonic(); old=len(best); base=set(current); missing=sorted(E-base); rng.shuffle(missing)
+            old_certs=len(conflicts); old_requests=stats['oracle_requests']
+            old_calls=stats['planarity_calls']; old_milp=stats['milp_calls']
+            rng.shuffle(missing)
             if name=='hitting_set':
-                until=min(end,time.monotonic()+max(0,(end-time.monotonic())*.30))
                 cand,lower,records=repair_with_hitting_set(conflicts,E,best,until,check,exact=strategy!='fast')
                 upper=min(upper,len(E)-lower)
                 stats['hitting_set_rounds']+=len(records)
                 stats['hitting_set_states']+=sum(r['states'] for r in records)
                 if len(hitting_records)<100: hitting_records.extend(records[:100-len(hitting_records)])
             elif name=='guided_delta':
-                until=min(end,time.monotonic()+max(0,(end-time.monotonic())*.25))
                 before=stats['planarity_calls']
                 cand,meta=guided_delta(E,best,conflicts,until,check,rng,bound=bound)
                 meta['planarity_calls']=stats['planarity_calls']-before
@@ -224,7 +229,6 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
                 stats['guided_delta_restarts']+=meta['restarts']
                 if len(guided_records)<100: guided_records.append(meta)
             elif name=='multi_exchange':
-                until=min(end,time.monotonic()+max(0,(end-time.monotonic())*.25))
                 before=stats['planarity_calls']
                 cand,meta=multi_edge_exchange(E,best,conflicts,until,check,rng,bound=bound)
                 meta['planarity_calls']=stats['planarity_calls']-before
@@ -233,49 +237,52 @@ def optimize(g, deadline, iterations=100, strategy='balanced', seed=42, reuse=Tr
                 stats['multi_exchange_branches']+=meta['branches']
                 stats['multi_exchange_improvements']+=meta['improvements']
                 if len(exchange_records)<100: exchange_records.append(meta)
-            elif name=='batch': cand=batch(base,missing)
+            elif name=='batch': cand=batch(base,missing,until)
             elif name=='exchange':
                 cand=set(base)
-                if missing:
+                if missing and time.monotonic()<until:
                     e=missing[0]; cand.add(e); ok,w=check(cand,True)
                     if not ok:
                         heat=conflicts.heat(); cand.remove(max(w-{e},key=lambda x:(heat[x],x)))
                         if not check(cand)[0]: cand=set(base)
-                    cand=batch(cand,missing[1:]+sorted(E-cand))
+                    cand=batch(cand,missing[1:]+sorted(E-cand),until)
             elif name=='destroy_repair':
-                cand=base-set(rng.sample(sorted(base),min(len(base),max(1,len(base)//8)))); cand=batch(cand,missing+sorted(E-cand))
+                cand=base-set(rng.sample(sorted(base),min(len(base),max(1,len(base)//8)))); cand=batch(cand,missing+sorted(E-cand),until)
             elif name=='ldt':
-                until=min(end,time.monotonic()+max(.01,(end-time.monotonic())*.25))
                 before=stats['planarity_calls']
                 h,meta=ldt(b,until,min(20,iterations),planarity_check=lambda h: check(es(h),time.monotonic()<until))
                 cand=set(es(h))
                 stats['ldt_oracle_requests']+=meta['planarity_calls']
                 stats['ldt_planarity_calls']+=stats['planarity_calls']-before
             elif name=='local_ilp':
-                now=time.monotonic()
-                until=min(end,now+max(0,end-now)*.35)
                 before=stats['planarity_calls']
                 cand,meta=repair_region(E,best,conflicts,until,check,bound(),
-                                        offset=localstats[name][0])
+                                        offset=controller.stats[name]['calls'])
                 meta['planarity_calls']=stats['planarity_calls']-before
                 stats['milp_calls']+=meta['milp_calls']
                 stats['local_ilp_calls']+=meta['milp_calls']
                 stats['local_ilp_requests']+=meta['requests']
                 stats['local_ilp_planarity_calls']+=meta['planarity_calls']
                 if len(ilp_records)<100: ilp_records.append(meta)
-            else: cand=exact(best)
+            else: cand=exact(best,until)
             if not check(cand)[0]: stats['rejected_candidates']+=1; cand=base
             if len(cand)>=len(current) or (name=='destroy_repair' and len(cand)>=len(best)-2): current=set(cand)
             if len(cand)>len(best): best=set(cand)
-            dt=time.monotonic()-t; gain=len(best)-old; reward=gain/max(.01,dt); localstats[name][0]+=1; localstats[name][1]+=reward
-            rec=ops.setdefault(name,{'calls':0,'gain':0,'seconds':0.}); rec['calls']+=1; rec['gain']+=gain; rec['seconds']+=dt
-            if len(trace)<300: trace.append({'block':bi+1,'operator':name,'kept':len(best),'upper':bound(),'gain':gain,'seconds':round(time.monotonic()-start,5)})
+            new_bound=bound(); dt=time.monotonic()-t; gain=len(best)-old
+            bound_gain=max(0,old_bound-new_bound)
+            new_certs=len(conflicts)-old_certs
+            requests=stats['oracle_requests']-old_requests
+            calls=stats['planarity_calls']-old_calls; milps=stats['milp_calls']-old_milp
+            reward=controller.observe(name,allocated,dt,gain,bound_gain,new_certs,requests,calls,milps)
+            rec=ops.setdefault(name,{'calls':0,'gain':0,'seconds':0.,'bound_gain':0,'certificates':0,'requests':0,'planarity_calls':0,'milp_calls':0,'reward':0.,'allocated_seconds':0.,'overruns':0})
+            for k,v in [('calls',1),('gain',gain),('seconds',dt),('bound_gain',bound_gain),('certificates',new_certs),('requests',requests),('planarity_calls',calls),('milp_calls',milps),('reward',reward),('allocated_seconds',allocated),('overruns',int(dt>allocated))]: rec[k]+=v
+            if len(trace)<300: trace.append({'block':bi+1,'operator':name,'kept':len(best),'upper':new_bound,'gain':gain,'seconds':round(time.monotonic()-start,5),'selection_reason':selection_reason,'selection_score':score,'allocated_seconds':allocated,'elapsed_seconds':dt,'reward':reward,'bound_gain':bound_gain,'new_certificates':new_certs,'oracle_requests':requests,'planarity_calls':calls,'milp_calls':milps})
         # Keep a maximal feasible result when budget permits; no optimum claim without valid bound.
         active_source='completion'
         best=batch(best,sorted(E-best)); ub=bound()
         if len(best)>ub: raise RuntimeError('Tutarsız üst sınır')
         all_kept.update(best); total_bound+=ub
-        reports.append({'block':bi+1,'nodes':len(V),'edges':len(E),'kept':len(best),'upper':ub,'certificates':len(conflicts),'conflict_hypergraph':conflicts.summary(),'hitting_set':hitting_records,'guided_delta':guided_records,'multi_exchange':exchange_records,'local_ilp':ilp_records,'cache_hit':bool(cached),'baseline_kept':baseline_kept,'baseline_candidates':baseline_records,'heatmap':[[list(e),c] for e,c in conflicts.heat().most_common(12)]})
+        reports.append({'block':bi+1,'nodes':len(V),'edges':len(E),'kept':len(best),'upper':ub,'certificates':len(conflicts),'conflict_hypergraph':conflicts.summary(),'hitting_set':hitting_records,'guided_delta':guided_records,'multi_exchange':exchange_records,'local_ilp':ilp_records,'controller':controller.summary(),'cache_hit':bool(cached),'baseline_kept':baseline_kept,'baseline_candidates':baseline_records,'heatmap':[[list(e),c] for e,c in conflicts.heat().most_common(12)]})
         if reuse and 'incremental' not in disabled:
             with _LOCK:
                 _CACHE[key]=(frozenset(best),ub,frozenset(conflicts.certificates())); _CACHE.move_to_end(key)

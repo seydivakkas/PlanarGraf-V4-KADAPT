@@ -437,4 +437,51 @@ class KAdaptTest(unittest.TestCase):
                      custom_hybrid={'stage1':'greedy','refine_ops':['local_ilp'],'use_global_ilp':False}))
         self.assertTrue(r['geometry_verified'])
         self.assertIn('local_ilp',r['research']['config']['refine_ops'])
+    def test_controller_exploration_reward_and_budget(self):
+        from adaptif_kontrolcu import AdaptiveController
+        c=AdaptiveController(['batch','local_ilp'])
+        a=c.choose(1,5,4,2)
+        self.assertEqual(a[0],'batch')
+        self.assertEqual(a[2],'explore')
+        self.assertGreater(a[1],0); self.assertLessEqual(a[1],1)
+        zero=c.observe('batch',a[1],.01,0,0,0,1,1,0)
+        self.assertEqual(zero,0)
+        b=c.choose(1,5,4,2)
+        self.assertEqual(b[0],'local_ilp')
+        positive=c.observe('local_ilp',b[1],.01,0,1,2,1,1,1)
+        self.assertGreater(positive,0)
+        decision=c.choose(1,5,4,2)
+        self.assertEqual(decision[0],'local_ilp')
+        self.assertEqual(decision[2],'adaptive')
+        self.assertGreater(decision[1],b[1])
+        self.assertIsNone(c.choose(0,5,4,2))
+        self.assertIsNone(c.choose(1,0,4,2))
+        self.assertEqual(c.summary()['selections'],2)
+    def test_controller_eligibility_and_cost(self):
+        from adaptif_kontrolcu import AdaptiveController
+        c=AdaptiveController(['hitting_set','multi_exchange','global_ilp'],'exact')
+        self.assertEqual(c.choose(1,2,1,0)[0],'global_ilp')
+        d=AdaptiveController(['multi_exchange','hitting_set'])
+        self.assertIsNone(d.choose(1,2,1,0))
+        a=d.observe('multi_exchange',.1,.01,1,0,0,1,1,0)
+        b=d.observe('multi_exchange',.1,.2,1,0,0,20,20,1)
+        self.assertGreater(a,b)
+        self.assertEqual(d.summary()['operators']['multi_exchange']['overruns'],1)
+    def test_controller_integration(self):
+        g=nx.relabel_nodes(nx.gnp_random_graph(12,.5,seed=4),str)
+        h,r=optimize(g,time.monotonic()+2,20,strategy='balanced',reuse=False,
+                     disabled=('local_ilp','global_ilp'))
+        self.verify(g,h,r)
+        for b in r['blocks']:
+            c=b['controller']
+            self.assertNotIn('local_ilp',c['operators'])
+            self.assertNotIn('global_ilp',c['operators'])
+            self.assertEqual(c['selections'],sum(x['calls'] for x in c['operators'].values()))
+        self.assertEqual(sum(x['calls'] for x in r['operators'].values()),
+                         sum(b['controller']['selections'] for b in r['blocks']))
+        for row in r['trace']:
+            self.assertGreater(row['allocated_seconds'],0)
+            self.assertGreaterEqual(row['reward'],0)
+            self.assertLessEqual(row['planarity_calls'],row['oracle_requests'])
+            self.assertGreaterEqual(row['bound_gain'],0)
 if __name__=='__main__': unittest.main(verbosity=2)
