@@ -2,7 +2,7 @@
 Labels must be sortable JSON scalars. Proof generation uses a soft wall budget.
 """
 
-from time import monotonic_ns
+from time import perf_counter_ns
 import networkx as nx
 from kadapt_v3_quality import solve_quality
 from kadapt_v3_anytime import edges
@@ -31,7 +31,7 @@ def prove(g, h, budget_ns):
     """Build a packing. On timeout discard incomplete blocks, never the solution."""
     if type(budget_ns) != int or budget_ns < 0:
         raise ValueError("Invalid proof budget")
-    until = monotonic_ns() + budget_ns - min(budget_ns // 10, 500_000)
+    until = perf_counter_ns() + budget_ns - min(budget_ns // 10, 500_000)
     try:
         import rustworkx
         from kadapt_v3_quality import boolean_check as probe
@@ -39,7 +39,7 @@ def prove(g, h, budget_ns):
         probe = nx.check_planarity
 
     def poll():
-        if monotonic_ns() >= until:
+        if perf_counter_ns() >= until:
             raise TimeoutError
 
     try:
@@ -76,7 +76,7 @@ def prove(g, h, budget_ns):
                 # at least one distinct deletion, regardless of minimality.
                 w = remaining.copy()
                 for e in list(w.edges):
-                    if monotonic_ns() >= until:
+                    if perf_counter_ns() >= until:
                         break
                     w.remove_edge(*e)
                     if probe(w)[0]:
@@ -147,9 +147,9 @@ def verify(g, h, cert):
 def solve_with_proof(g, budget_ns, *, proof_ns=0, **options):
     if type(proof_ns) != int or proof_ns < 0:
         raise ValueError("Invalid proof budget")
-    start = monotonic_ns()
+    start = perf_counter_ns()
     h, trace, stats = solve_quality(g, budget_ns, **options)
-    end = monotonic_ns()
+    end = perf_counter_ns()
     cert = prove(g, h, proof_ns) if proof_ns else None
     return (
         h,
@@ -157,7 +157,7 @@ def solve_with_proof(g, budget_ns, *, proof_ns=0, **options):
         dict(
             stats,
             search_ns=end - start,
-            proof_ns=monotonic_ns() - end if proof_ns else 0,
+            proof_ns=perf_counter_ns() - end if proof_ns else 0,
             certificate=cert,
         ),
     )

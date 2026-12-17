@@ -65,7 +65,7 @@ def candidates(side, missing, stop):
 
 
 def refine_incremental(
-    g, h, start, deadline, *, cap=32, observer=None, cancelled=lambda: False, full=False, oracle=None
+    g, h, start, deadline, *, cap=32, observer=None, cancelled=lambda: False, full=False, oracle=None, clock=monotonic_ns
 ):
     """full=True rechecks every proposal, retaining identical face order for comparison."""
     if type(cap) != int or cap < 0:
@@ -74,7 +74,7 @@ def refine_incremental(
     trace = []
 
     def stop():
-        return cancelled() or monotonic_ns() >= deadline
+        return cancelled() or clock() >= deadline
 
     if not cap or stop():
         return h, trace, stats
@@ -124,7 +124,7 @@ def refine_incremental(
                     for arc in arcs(face):
                         side[arc] = face
             kept = (kept - {cut}).union(pair)
-            snap = Snapshot(monotonic_ns() - start, "incremental", kept)
+            snap = Snapshot(clock() - start, "incremental", kept)
             trace.append(snap)
             if observer is not None and observer(snap) is False:
                 return work, trace, stats

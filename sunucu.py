@@ -136,6 +136,7 @@ def run_custom_hybrid(g, start, budget, iterations, cfg, reuse_default=True):
     return h,status,best_bound,total_rounds,research
 
 def solve(data):
+    total_start=time.perf_counter()
     if not isinstance(data,dict) or not isinstance(data.get('nodes'),list) or not isinstance(data.get('edges'),list):
         raise ValueError('nodes ve edges dizileri gerekli.')
     weights=data.get('weights',[80,60,50,70,75])
@@ -247,7 +248,7 @@ def solve(data):
             if s<best and not geometrik_kontrol(h,p): pos=p; best=s
     issues=geometrik_kontrol(h,pos)
     if issues: raise RuntimeError('Geometri doğrulanamadı: '+str(issues[:3]))
-    return {**r,'app_version':VERSION,'steps':steps,'restored':[],'removed':sorted(set(kenar(*e) for e in g.edges)-final),'final_edges':sorted(final),'positions':pos,'crossings':0,'status':status,'bound':bound,'rounds':rounds,'elapsed':round(time.monotonic()-start,4),'score_before':round(before,3),'score_after':round(best,3),'mode':mode,'geometry_verified':True,'research':research,'drawing_research':drawing}
+    return {**r,'app_version':VERSION,'steps':steps,'restored':[],'removed':sorted(set(kenar(*e) for e in g.edges)-final),'final_edges':sorted(final),'positions':pos,'crossings':0,'status':status,'bound':bound,'rounds':rounds,'elapsed':round(time.perf_counter()-total_start,6),'score_before':round(before,3),'score_after':round(best,3),'mode':mode,'geometry_verified':True,'research':research,'drawing_research':drawing}
 
 class Handler(BaseHTTPRequestHandler):
     def send(self,body,typ,status=200):

@@ -3,7 +3,7 @@
 import heapq
 import itertools
 import random
-from time import monotonic_ns
+from time import perf_counter_ns
 import networkx as nx
 from kadapt_v3_anytime import Snapshot, edges
 from kadapt_v3_incremental import refine_incremental
@@ -19,7 +19,7 @@ def solve_d(
     observer=None,
     cancelled=lambda: False,
 ):
-    start = monotonic_ns()
+    start = perf_counter_ns()
     import rustworkx as rx
 
     if type(budget_ns) != int or budget_ns < 0 or type(limit) != int or limit < 1:
@@ -32,12 +32,12 @@ def solve_d(
 
     def publish(es, phase):
         nonlocal stopped
-        snap = Snapshot(monotonic_ns() - start, phase, frozenset(es))
+        snap = Snapshot(perf_counter_ns() - start, phase, frozenset(es))
         trace.append(snap)
         stopped = observer is not None and observer(snap) is False
 
     def done():
-        return stopped or cancelled() or monotonic_ns() >= deadline
+        return stopped or cancelled() or perf_counter_ns() >= deadline
 
     best = edges(nx.minimum_spanning_tree(g))
     publish(best, "forest")
@@ -89,7 +89,7 @@ def solve_d(
             break
         if e not in current:
             probe([e])
-    seed_ns = monotonic_ns() - start
+    seed_ns = perf_counter_ns() - start
     h = nx.Graph()
     h.add_nodes_from(g)
     h.add_edges_from(sorted(best))
@@ -101,7 +101,7 @@ def solve_d(
             return not stopped
 
         h, _, stats = refine_incremental(
-            g, h, start, deadline, observer=forward, cancelled=cancelled
+            g, h, start, deadline, observer=forward, cancelled=cancelled, clock=perf_counter_ns
         )
     stats.update(seed_ns=seed_ns, seed_kept=len(best), checks=checks, rounds=rounds)
     return h, tuple(trace), stats

@@ -1,7 +1,7 @@
 """Product adapter. Search, proof and postprocessing have separate clocks."""
 
 import math
-from time import monotonic_ns
+from time import monotonic_ns, perf_counter_ns
 import networkx as nx
 from arastirma import delta
 from kadapt_v3_native import solve_d, edges
@@ -23,10 +23,10 @@ def run_native(g, data):
     limit = max(1, min(1000, int(data.get("iterations", 100))))
     import rustworkx
 
-    start = monotonic_ns()
+    start = perf_counter_ns()
     if data["mode"] == "v3d":
         h, trace, stats = solve_d(g, budget, seed=seed, limit=limit)
-        elapsed = monotonic_ns() - start
+        elapsed = perf_counter_ns() - start
         rounds = stats["checks"]
         stats.update(
             algorithm="K-ADAPT V3-D",
@@ -36,16 +36,20 @@ def run_native(g, data):
         )
     else:
         h, info = delta(
-            g, (start + budget) / 1e9, limit, seed=seed, planarity_check=boolean_check
+            g,
+            (monotonic_ns() + budget) / 1e9,
+            limit,
+            seed=seed,
+            planarity_check=boolean_check,
         )
-        elapsed = monotonic_ns() - start
+        elapsed = perf_counter_ns() - start
         rounds = info["iterations"]
         stats = dict(algorithm="Rustworkx ΔSearch", checks=info["planarity_calls"])
     if set(h) != set(g) or not edges(h) <= edges(g) or not nx.check_planarity(h)[0]:
         raise RuntimeError("Geçersiz düzlemsel altgraf")
-    t = monotonic_ns()
+    t = perf_counter_ns()
     cert = prove(g, h, proof) if proof else None
-    proof_time = monotonic_ns() - t if proof else 0
+    proof_time = perf_counter_ns() - t if proof else 0
     status = "Geçerli çözüm"
     bound = None
     verified = False
