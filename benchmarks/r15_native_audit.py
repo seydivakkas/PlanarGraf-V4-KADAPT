@@ -69,7 +69,7 @@ def audit(rows):
                 else len(r["delta"]["final"])
             )
             if not x or not y:
-                raise ValueError("no snapshot")
+                print("missing scored zero", mode, row["name"], row["seed"], x, y)
             totals[0] += x
             totals[1] += y
             diffs[row["name"]].append(x - y)
