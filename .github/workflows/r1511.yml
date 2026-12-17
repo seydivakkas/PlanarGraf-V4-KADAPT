@@ -1,7 +1,8 @@
 name: R15.11 Windows replication
 on:
-  push:
-    branches: [research/r15-11-instant]
+  pull_request:
+    branches: [feat/r15-09-product, main]
+    paths: ["benchmarks/r1511*", "kadapt_v3_instant.py", ".github/workflows/r1511.yml"]
   workflow_dispatch:
 permissions:
   contents: read
