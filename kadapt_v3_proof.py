@@ -31,7 +31,12 @@ def prove(g, h, budget_ns):
     """Build a packing. On timeout discard incomplete blocks, never the solution."""
     if type(budget_ns) != int or budget_ns < 0:
         raise ValueError("Invalid proof budget")
-    until = monotonic_ns() + budget_ns
+    until = monotonic_ns() + budget_ns - min(budget_ns // 10, 500_000)
+    try:
+        import rustworkx
+        from kadapt_v3_quality import boolean_check as probe
+    except ImportError:
+        probe = nx.check_planarity
 
     def poll():
         if monotonic_ns() >= until:
@@ -65,15 +70,16 @@ def prove(g, h, budget_ns):
             remaining = block.copy()
             while cap > kept:
                 poll()
-                if nx.check_planarity(remaining)[0]:
+                if probe(remaining)[0]:
                     break
                 # Shrink a nonplanar subgraph. Every packing member forces
                 # at least one distinct deletion, regardless of minimality.
                 w = remaining.copy()
                 for e in list(w.edges):
-                    poll()
+                    if monotonic_ns() >= until:
+                        break
                     w.remove_edge(*e)
-                    if nx.check_planarity(w)[0]:
+                    if probe(w)[0]:
                         w.add_edge(*e)
                 witnesses.append(sorted(edges(w)))
                 remaining.remove_edges_from(w.edges)
