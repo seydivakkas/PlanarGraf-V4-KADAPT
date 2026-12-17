@@ -41,7 +41,9 @@ jobs:
         run: python -m unittest tests.test_kadapt -v
 
       - name: V2/V3 regresyon ve araştırma motoru testleri
-        run: python -m unittest tests.test_motor tests.test_arastirma tests.test_r15_core tests.test_r15_anytime tests.test_r15_face -v
+        run: |
+          python -m pip install rustworkx==0.18.1
+          python -m unittest tests.test_motor tests.test_arastirma tests.test_r15_core tests.test_r15_anytime tests.test_r15_face tests.test_incremental tests.test_gain tests.test_quality -v
 
       - name: Yerel HTTP sunucu duman testi
         run: |
