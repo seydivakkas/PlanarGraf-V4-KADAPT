@@ -22,9 +22,9 @@ class Cost:
 
 def reserve(n, m, rate, age, cost, budget):
     """Estimate face share from edge density and recent marginal progress."""
-    base = min(0.26, 0.12 + 0.025 * m / max(1, n))
+    base = min(0.26, 0.10 + 0.017 * m / max(1, n))
     if age > max(4 * cost, budget * 0.08):
-        return min(0.36, base + 0.10)
+        return min(0.30, base + 0.06)
     if rate * cost > 800000:
         return max(0.10, base - 0.05)
     return base
@@ -69,7 +69,7 @@ def solve_gain(g, budget_ns, *, seed=0, observer=None, cancelled=lambda: False):
         if now - start < budget_ns * 0.55:
             return False
         share = reserve(n, m, rate, now - last, core.ns, budget_ns)
-        if deadline - now <= budget_ns * share + min(core.ns, budget_ns * 0.04):
+        if deadline - now <= budget_ns * share + min(core.ns, budget_ns * 0.02):
             reason = "reserve"
             return True
         return False
@@ -89,7 +89,7 @@ def solve_gain(g, budget_ns, *, seed=0, observer=None, cancelled=lambda: False):
         if stop or cancelled():
             return True
         now = monotonic_ns()
-        if deadline - now <= max(100_000, face.ns):
+        if deadline - now <= max(100_000, face.ns // 2):
             end_reason = "guard"
             return True
         if face.calls >= 4 and now - last > max(4 * face.ns, budget_ns * 0.10):
