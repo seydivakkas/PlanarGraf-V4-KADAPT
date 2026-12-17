@@ -48,6 +48,23 @@ const server=spawn(process.env.PYTHON||'python',['sunucu.py','--no-browser'],{st
     assert.equal(await page.locator('#labMetrics .metric').count(),0);
     assert.equal(await page.locator('#labExperiment tr').count(),0);
     assert.equal(await page.locator('#labExport').isDisabled(),true);
+    await page.locator('[data-page=editor]').click();
+    await page.selectOption('#mode','v3d');
+    await page.fill('#searchMs','500');
+    await page.selectOption('#proofMs','250');
+    await page.click('#run');
+    await page.waitForSelector('#nativeSummary button');
+    assert.match(await page.innerText('#nativeSummary'),/Fark 0/);
+    assert.equal(await page.innerText('#kept'),'12 / 15');
+    assert.ok(await page.locator('#result circle').count()>=6);
+    const proofFile=page.waitForEvent('download');
+    await page.click('#nativeSummary button');
+    const proof=JSON.parse(await fs.readFile(await (await proofFile).path(),'utf8'));
+    assert.equal(proof.certificate.status,'optimal');
+    await page.locator('[data-page=compare]').click();
+    await page.click('#compareNative');
+    await page.waitForSelector('#comparison tr:nth-child(2)');
+    assert.match(await page.innerText('#comparison'),/Rustworkx/);
     assert.deepEqual(errors,[]);
     console.log('Research laboratory browser acceptance PASS');
   } finally {if(browser)await browser.close();server.kill();}

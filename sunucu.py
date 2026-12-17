@@ -145,14 +145,17 @@ def solve(data):
     g=graf_olustur(data['nodes'], data['edges'])
     if len(g)>60 or g.number_of_edges()>200: raise ValueError('Bu sürüm en çok 60 düğüm ve 200 kenar kabul eder.')
     mode=data.get('mode','greedy')
-    if mode not in ('greedy','local','exact','hybrid','ldt','delta','delta_ilp','kadapt','custom_hybrid'): raise ValueError('Bilinmeyen çözüm motoru')
+    if mode not in ('greedy','local','exact','hybrid','ldt','delta','delta_ilp','kadapt','custom_hybrid','v3d','native_delta'): raise ValueError('Bilinmeyen çözüm motoru')
     start=time.monotonic(); budget=max(1,min(120,int(data.get('budget',10))))
-    if mode in ('kadapt','custom_hybrid'):
+    if mode in ('kadapt','custom_hybrid','v3d','native_delta'):
         planar=nx.check_planarity(g)[0]
         r={'nodes':sorted(g),'edges':sorted(kenar(*e) for e in g.edges),'direct':dogrudan_yapilar(g) if not planar else {'K5':None,'K3,3':None},'planar_initial':planar,'removed':[]}
     else: r=analiz(g)
     initial=nx.Graph(); initial.add_nodes_from(g); initial.add_edges_from(r.get('final_edges',[])); h=initial.copy(); status='Geçerli sezgisel çözüm'; bound=None; rounds=0
     rng=random.Random(42); research={}; drawing={}
+    if mode in ('v3d','native_delta'):
+        from v3_product import run_native
+        h,status,bound,rounds,research=run_native(g,data)
     if mode=='custom_hybrid':
         h,status,bound,rounds,research=run_custom_hybrid(g,start,budget,max(0,min(1000,int(data.get('iterations',100)))),data.get('custom_hybrid'),reuse_default=bool(data.get('reuse',True)))
     if mode=='kadapt':
@@ -208,7 +211,7 @@ def solve(data):
             for e in witness: row[idx[e]]=1
             cuts.append(row); upper.append(len(witness)-1)
         if status!='Optimum kanıtlandı': status='Geçerli çözüm; optimumluk kanıtlanmadı'
-    elif mode not in ('kadapt','custom_hybrid') and not r['removed']: status='Optimum: tüm kenarlar korundu'; bound=g.number_of_edges()
+    elif mode not in ('kadapt','custom_hybrid','v3d','native_delta') and not r['removed']: status='Optimum: tüm kenarlar korundu'; bound=g.number_of_edges()
     # Reconstruct a certificate-backed deletion trace for the actual selected solution.
     final=set(kenar(*e) for e in h.edges); work=g.copy(); steps=[]
     while True:
