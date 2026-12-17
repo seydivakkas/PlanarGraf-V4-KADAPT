@@ -1,0 +1,26 @@
+name: R15.11 Windows replication
+on:
+  pull_request:
+    branches: [feat/r15-09-product, main]
+    paths: ["benchmarks/r1511*", "kadapt_v3_instant.py", ".github/workflows/r1511.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replication:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      PYTHONHASHSEED: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install networkx==3.6.1 rustworkx==0.18.1 numpy==2.3.5
+      - run: python benchmarks/r1511.py windows11
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r1511-windows
+          path: windows11/
+          if-no-files-found: error
