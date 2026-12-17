@@ -116,7 +116,7 @@ def solve_anytime(
     seed=0,
     limit=100,
     cancelled=lambda: False,
-    observer=None
+    observer=None, oracle=None
 ):
     """Return (graph, tuple of snapshots). Observer may return False to stop.
 
@@ -180,7 +180,7 @@ def solve_anytime(
 
         def check(h):
             poll()
-            verdict = nx.check_planarity(h)
+            verdict = (oracle or nx.check_planarity)(h)
             if verdict[0]:
                 consider(h)
             return verdict

@@ -27,13 +27,17 @@ def smoke(command):
         assert b'researchpanel' in request('/')
         nodes=list('123456')
         edges=[[a,b] for i,a in enumerate(nodes) for b in nodes[i+1:]]
-        for mode in ('kadapt','custom_hybrid'):
+        for mode in ('kadapt','custom_hybrid','v3d'):
             body=dict(nodes=nodes,edges=edges,mode=mode,budget=3,iterations=30,reuse=False,strategy='exact')
+            if mode=='v3d':
+                body.update(search_ms=500,proof_ms=250)
             if mode=='custom_hybrid':
                 body['custom_hybrid']=dict(name='V5 release',stage1='delta',refine_ops=['memory','cache','hitting_set','guided_delta','multi_exchange','local_ilp'],use_global_ilp=True,ilp_share=40)
             r=json.loads(request('/api/solve',body))
             assert r['app_version']=='5.0.0' and r['geometry_verified'] and r['crossings']==0
             assert len(r['final_edges'])==12 and len(r['removed'])==3
+            if mode=='v3d':
+                assert r['research']['verified'] and r['research']['certificate']['gap']==0
             if mode=='kadapt':
                 k=r['research']; assert k['algorithm']=='K-ADAPT V2' and k['optimal']
                 for b in k['blocks']:
