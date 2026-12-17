@@ -1,0 +1,107 @@
+"""V3-D. Persistent Rustworkx Delta seed, optional R15.05 face exchange."""
+
+import heapq
+import itertools
+import random
+from time import monotonic_ns
+import networkx as nx
+from kadapt_v3_anytime import Snapshot, edges
+from kadapt_v3_incremental import refine_incremental
+
+
+def solve_d(
+    g,
+    budget_ns=10_100_000,
+    *,
+    seed=0,
+    limit=100,
+    exchange=True,
+    observer=None,
+    cancelled=lambda: False,
+):
+    start = monotonic_ns()
+    import rustworkx as rx
+
+    if type(budget_ns) != int or budget_ns < 0 or type(limit) != int or limit < 1:
+        raise ValueError("Invalid budget")
+    if g.is_directed() or g.is_multigraph() or nx.number_of_selfloops(g):
+        raise ValueError("Simple undirected graph required")
+    deadline = start + budget_ns
+    trace = []
+    stopped = False
+
+    def publish(es, phase):
+        nonlocal stopped
+        snap = Snapshot(monotonic_ns() - start, phase, frozenset(es))
+        trace.append(snap)
+        stopped = observer is not None and observer(snap) is False
+
+    def done():
+        return stopped or cancelled() or monotonic_ns() >= deadline
+
+    best = edges(nx.minimum_spanning_tree(g))
+    publish(best, "forest")
+    ordered = sorted(edges(g))
+    graph = rx.PyGraph(multigraph=False)
+    ids = dict(zip(g, graph.add_nodes_from(list(g))))
+    pairs = {e: (ids[e[0]], ids[e[1]]) for e in ordered}
+    rng = random.Random(seed)
+    checks = rounds = 0
+    current = set()
+
+    def probe(group):
+        nonlocal checks, best
+        for e in group:
+            graph.add_edge(*pairs[e], None)
+        checks += 1
+        if not rx.is_planar(graph):
+            for e in group:
+                graph.remove_edge(*pairs[e])
+            return False
+        current.update(group)
+        if len(current) > len(best):
+            best = frozenset(current)
+            publish(best, "delta")
+        return True
+
+    order = ordered.copy()
+    while len(best) < len(ordered) and checks < limit and not done():
+        if rounds:
+            graph.clear_edges()
+            current.clear()
+            order = ordered.copy()
+            rng.shuffle(order)
+        rounds += 1
+        serial = itertools.count()
+        q = [(-len(order), next(serial), order)]
+        while q and checks < limit and not done():
+            _, _, group = heapq.heappop(q)
+            if not probe(group) and len(group) > 1:
+                mid = len(group) // 2
+                for part in (group[:mid], group[mid:]):
+                    heapq.heappush(q, (-len(group), next(serial), part))
+    if current != best and not done():
+        graph.clear_edges()
+        current = set(best)
+        graph.add_edges_from_no_data([pairs[e] for e in best])
+    for e in ordered:
+        if done():
+            break
+        if e not in current:
+            probe([e])
+    seed_ns = monotonic_ns() - start
+    h = nx.Graph()
+    h.add_nodes_from(g)
+    h.add_edges_from(sorted(best))
+    stats = {}
+    if exchange and not done() and len(ordered) - len(best) >= 2:
+
+        def forward(s):
+            publish(s.edges, "face")
+            return not stopped
+
+        h, _, stats = refine_incremental(
+            g, h, start, deadline, observer=forward, cancelled=cancelled
+        )
+    stats.update(seed_ns=seed_ns, seed_kept=len(best), checks=checks, rounds=rounds)
+    return h, tuple(trace), stats
