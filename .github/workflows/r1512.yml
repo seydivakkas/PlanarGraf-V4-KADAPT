@@ -1,0 +1,26 @@
+name: R15.12 Windows replication
+on:
+  pull_request:
+    branches: [research/r15-11-instant, main]
+    paths: ["benchmarks/r1512*", "kadapt_v3_deadline.py", "kadapt_v3_incremental.py", ".github/workflows/r1512.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replication:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      PYTHONHASHSEED: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install networkx==3.6.1 rustworkx==0.18.1 numpy==2.3.5 psutil==6.1.1
+      - run: python benchmarks/r1512.py windows12
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r1512-windows
+          path: windows12/
+          if-no-files-found: error

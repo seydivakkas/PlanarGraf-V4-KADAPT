@@ -65,7 +65,7 @@ def candidates(side, missing, stop):
 
 
 def refine_incremental(
-    g, h, start, deadline, *, cap=32, observer=None, cancelled=lambda: False, full=False, oracle=None, clock=monotonic_ns
+    g, h, start, deadline, *, cap=32, observer=None, cancelled=lambda: False, full=False, oracle=None, clock=monotonic_ns, allow_recheck=None
 ):
     """full=True rechecks every proposal, retaining identical face order for comparison."""
     if type(cap) != int or cap < 0:
@@ -101,6 +101,10 @@ def refine_incremental(
             work.remove_edge(*cut)
             work.add_edges_from(pair)
             if full or patch is None:
+                if allow_recheck is not None and not allow_recheck():
+                    work.remove_edges_from(pair)
+                    work.add_edge(*cut)
+                    return work, trace, stats
                 stats["full_checks"] += 1
                 ok, emb = (oracle or nx.check_planarity)(work)
                 if not ok:
