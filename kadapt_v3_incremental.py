@@ -65,7 +65,7 @@ def candidates(side, missing, stop):
 
 
 def refine_incremental(
-    g, h, start, deadline, *, cap=32, observer=None, cancelled=lambda: False, full=False
+    g, h, start, deadline, *, cap=32, observer=None, cancelled=lambda: False, full=False, oracle=None
 ):
     """full=True rechecks every proposal, retaining identical face order for comparison."""
     if type(cap) != int or cap < 0:
@@ -82,7 +82,7 @@ def refine_incremental(
     source = edges(g)
     if not kept <= source or set(g) != set(h):
         raise ValueError("Invalid incumbent")
-    ok, emb = nx.check_planarity(h)
+    ok, emb = (oracle or nx.check_planarity)(h)
     stats["full_checks"] = 1
     if not ok:
         raise ValueError("Nonplanar incumbent")
@@ -102,7 +102,7 @@ def refine_incremental(
             work.add_edges_from(pair)
             if full or patch is None:
                 stats["full_checks"] += 1
-                ok, emb = nx.check_planarity(work)
+                ok, emb = (oracle or nx.check_planarity)(work)
                 if not ok:
                     work.remove_edges_from(pair)
                     work.add_edge(*cut)
