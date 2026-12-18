@@ -1,0 +1,27 @@
+name: R15.23 Windows replication
+on:
+  pull_request:
+    branches: [research/r15-22-scale, main]
+    paths: ["benchmarks/r1523*", "kadapt_v3_adaptive.py", "scale22.c", ".github/workflows/r1523.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replication:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      PYTHONHASHSEED: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install networkx==3.6.1 rustworkx==0.18.1 numpy==2.3.5 psutil==6.1.1
+      - run: gcc -O3 -shared scale22.c -o scale22.dll
+      - run: python benchmarks/r1523.py windows23
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r1523-windows
+          path: windows23/
+          if-no-files-found: error

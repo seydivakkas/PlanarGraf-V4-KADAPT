@@ -1,0 +1,2 @@
+# R15.23
+20 new graph topologies and 2 excluded diagnostics. Three paired seeds per OS. P3 guard for bipartite n>=300 and m>=2n. Report large (n>300 or m>650) separately. Compare adaptive vs R15.22 batch, single, P3 and adaptive without guard or initial incremental faces. Primary objective zero losses at 250ms vs P3 final, median <= batch, zero returns >=250ms. Compare min(Delta finish,250 ms) vs final Delta, and report exact matched subset. Graph sign test excluding ties and descriptive bootstrap. No tuning after measurement.
