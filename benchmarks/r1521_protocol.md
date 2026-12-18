@@ -1,0 +1,2 @@
+# R15.21
+12 fresh table-derived graphs, two old diagnostics excluded. Three paired seeds per OS. P1 Delta, P2 router, P4 DFS, combinations by bitwise OR, P7 original R15.15. Primary P3 vs R15.15 final at 250ms (zero losses), R15.16 median, R15.17 P99 and zero late returns. Compare matched Delta at min(250ms,Delta finish). S0..15 full factorial conflict ordering, path compression, biconnected blocks, incremental face exchange. Report marginal changes in 250ms quality and elapsed time. Pareto maximize cap total and minimize median and P99 per OS. No retuning. No release.
