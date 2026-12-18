@@ -1,0 +1,26 @@
+name: R15.16 Windows replication
+on:
+  pull_request:
+    branches: [research/r15-15-portfolio, main]
+    paths: ["benchmarks/r1516*", "kadapt_v3_selective.py", "r1516_model.json", ".github/workflows/r1516.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replication:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      PYTHONHASHSEED: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install networkx==3.6.1 rustworkx==0.18.1 numpy==2.3.5 psutil==6.1.1
+      - run: python benchmarks/r1516.py windows16
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r1516-windows
+          path: windows16/
+          if-no-files-found: error
