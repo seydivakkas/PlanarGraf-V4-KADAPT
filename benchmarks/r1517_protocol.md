@@ -1,0 +1,2 @@
+# R15.17 frozen evaluation
+Three R15.16 diagnostic graphs excluded from generalization. Sixteen fresh table-derived topologies, seeds 0..2 per OS. No threshold changes after external timing. Compare protected score observed at 250 ms against final R15.15 with zero pair losses required. Report median versus R15.16, p99, returns >=250 ms separately. Secondary capped Delta comparisons use min(250 ms, Delta finish) against final Delta. Exact paired sign test on graph means, ties excluded, descriptive graph bootstrap. No pooling.
