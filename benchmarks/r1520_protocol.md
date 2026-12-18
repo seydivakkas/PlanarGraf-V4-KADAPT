@@ -1,0 +1,2 @@
+# R15.20 frozen evaluation
+9 prior diagnostic graphs excluded from 16 fresh table-derived test graphs. Three paired seeds 0..2 per OS, eight modes. Require no losses at 250 ms vs final R15.15, median no higher than R15.16, P99 no higher than R15.17 and zero returns >=250 ms. Report choice and timing vs DFS-only and Delta-seeded-only, diagnostic targets DFS on storms and Delta on babies. Delta comparison uses min(250 ms, Delta finish) vs completed Delta. Graph means, exact two-sided sign test without ties, descriptive graph bootstrap. No tuning after timing.
