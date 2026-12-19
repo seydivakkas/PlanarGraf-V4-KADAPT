@@ -41,8 +41,8 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
         run: |
           python -m pip install ruff==0.17.8
-          ruff check --select E9,F *.py benchmarks/paired_greedy.py tests/test_service_contract.py
-          ruff format --check algoritma.py arastirma.py kadapt.py sunucu.py benchmarks/paired_greedy.py tests/test_service_contract.py
+          ruff check --select E9,F *.py benchmarks/paired_greedy.py tests/test_service_contract.py tests/test_greedy_evidence.py
+          ruff format --check algoritma.py arastirma.py kadapt.py sunucu.py benchmarks/paired_greedy.py tests/test_service_contract.py tests/test_greedy_evidence.py
 
       - name: Tüm birim ve regresyon testleri
         run: python -m unittest discover -s tests -p "test_*.py" -v

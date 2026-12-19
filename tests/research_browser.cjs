@@ -7,7 +7,11 @@ const server=spawn(process.env.PYTHON||'python',['sunucu.py','--no-browser'],{st
   let browser;
   try {
     for(let i=0;i<80;i++){
-      try {if((await fetch('http://127.0.0.1:8765/')).ok)break;}catch{}
+      try {
+        const response = await fetch('http://127.0.0.1:8765/');
+        const html = await response.text();
+        if (response.ok && html.includes('PlanarGraf')) break;
+      } catch {}
       if(i===79)throw Error('Server not ready');
       await new Promise(r=>setTimeout(r,250));
     }

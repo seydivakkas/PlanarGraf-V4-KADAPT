@@ -18,3 +18,7 @@ Tabanda K-ADAPT 4 galibiyet, 30 eşitlik, 1 kayıp aldı. Bakım sürümünde 3 
 ## Tekrar
 
 Kök dizinde PYTHONHASHSEED=0 ile `python benchmarks/paired_greedy.py yeni.csv` çalıştırın. Tabanı ölçmek için aynı betiği yukarıdaki commit'in benchmarks dizinine kopyalayın. before.csv ve after.csv satırları graf ve tohumla eşleşir. Yeni sonuçlar ayrı dosyaya yazılır. İşlemci yükü ve süre kesmeleri sonucu değiştirebilir.
+
+## ER12-2 için bağımsız optimum denetimi
+
+28 kenardan (0, 8), (4, 9), (5, 11) silinince düzlemsel bir 25 kenarlı altgraf elde edilir. Sıfır, bir veya iki kenar silen 1 + 28 + 378 = 407 olasılığın hiçbiri düzlemsel değildir. Bu graf için optimum 25’tir. Bakım sürümünde K-ADAPT bu değere beş koşunun üçünde, Greedy hiçbirinde ulaşmadı. Testi çalıştırmak için `python -m unittest tests.test_greedy_evidence` yeterlidir.
