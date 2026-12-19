@@ -1,0 +1,22 @@
+name: M03 Rome inputs
+on:
+  pull_request:
+    branches: [main]
+    paths: [".github/workflows/m03.yml"]
+permissions:
+  contents: read
+jobs:
+  dataset:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify public GD Rome archive
+        run: |
+          curl -fLsS --retry 2 --max-time 45 https://zenodo.org/records/6510069/files/rome-graphml.tgz -o rome.tgz
+          echo "06e94e727db1dbfc9931592cb4d78528  rome.tgz" | md5sum -c -
+          sha256sum rome.tgz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gd-rome
+          path: rome.tgz
+          retention-days: 2

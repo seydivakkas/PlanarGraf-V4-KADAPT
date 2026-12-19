@@ -1,8 +1,14 @@
 """Bağımsız araştırma uygulamaları. Kaynak ve sınırlamalar: ARASTIRMA.md."""
 
-import itertools as it, heapq, time, math, random
+import heapq
+import itertools as it
+import math
+import random
+import time
+
 import networkx as nx
-from algoritma import kenar, geometrik_kontrol
+
+from algoritma import geometrik_kontrol, kenar
 
 
 def tamamla(g, h, deadline=None, check=nx.check_planarity):
@@ -203,10 +209,11 @@ def balancers(g, initial, weights, method, deadline, iterations):
     """Pupyrev-inspired softmax barycentric weights; finite-difference L-BFGS-B.
     Uses original geometry validation after integer quantization. Not the author's code.
     """
-    import numpy as np
-    from scipy.optimize import minimize
-    from networkx.algorithms.planar_drawing import triangulate_embedding
     from statistics import mean
+
+    import numpy as np
+    from networkx.algorithms.planar_drawing import triangulate_embedding
+    from scipy.optimize import minimize
 
     if len(g) < 3 or not g.edges or time.monotonic() >= deadline:
         return initial, {
@@ -252,7 +259,7 @@ def balancers(g, initial, weights, method, deadline, iterations):
             t = theta[sizes[k] : sizes[k + 1]]
             w = np.exp(t - t.max())
             w /= w.sum()
-            for j, a in zip(neighbors, w):
+            for j, a in zip(neighbors, w, strict=False):
                 if j in fi:
                     A[k, fi[j]] -= a
                 else:
@@ -309,13 +316,13 @@ def balancers(g, initial, weights, method, deadline, iterations):
     try:
         basepos = coords(zero)
     except np.linalg.LinAlgError:
-        return initial, dict(
-            method=method,
-            evaluations=0,
-            before=None,
-            after=None,
-            note="Tekil sistem, ilk çizim korundu.",
-        )
+        return initial, {
+            "method": method,
+            "evaluations": 0,
+            "before": None,
+            "after": None,
+            "note": "Tekil sistem, ilk çizim korundu.",
+        }
     base = metrics(basepos)
     best_score = float(base @ ws)
 
@@ -381,11 +388,17 @@ def balancers(g, initial, weights, method, deadline, iterations):
         "method": method,
         "evaluations": evaluations,
         "before": dict(
-            zip(["spacing", "edge", "face", "angle", "aspect"], map(float, base))
+            zip(
+                ["spacing", "edge", "face", "angle", "aspect"],
+                map(float, base),
+                strict=False,
+            )
         ),
         "after": dict(
             zip(
-                ["spacing", "edge", "face", "angle", "aspect"], map(float, best_metrics)
+                ["spacing", "edge", "face", "angle", "aspect"],
+                map(float, best_metrics),
+                strict=False,
             )
         ),
         "note": "Independent softmax barycentric balancers; numerical gradients, augmented triangular faces, integer validation.",

@@ -6,12 +6,13 @@ import platform
 import sys
 from pathlib import Path
 from time import perf_counter_ns
+
 import networkx as nx
 import numpy
 import scipy
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from algoritma import ornek, geometrik_kontrol
+from algoritma import geometrik_kontrol, ornek
 from kadapt import clear_cache
 from sunucu import solve
 
@@ -39,16 +40,16 @@ def run(out):
                     modes.reverse()
                 for pos, mode in enumerate(modes):
                     clear_cache()
-                    body = dict(
-                        nodes=list(g),
-                        edges=list(g.edges),
-                        mode=mode,
-                        seed=seed,
-                        budget=1,
-                        iterations=20,
-                        reuse=False,
-                        optimize=False,
-                    )
+                    body = {
+                        "nodes": list(g),
+                        "edges": list(g.edges),
+                        "mode": mode,
+                        "seed": seed,
+                        "budget": 1,
+                        "iterations": 20,
+                        "reuse": False,
+                        "optimize": False,
+                    }
                     t = perf_counter_ns()
                     result = solve(body)
                     elapsed = perf_counter_ns() - t

@@ -2,23 +2,26 @@
 Original experimental hybrid, not a reproduction or performance guarantee.
 """
 
-import random, time
+import random
+import time
 from collections import Counter
+
 import networkx as nx
-from algoritma import kenar
-from arastirma import ldt, delta
-from engel_hipergrafi import ConflictHypergraph
-from hitting_set import repair_with_hitting_set
-from engel_delta import guided_delta
-from coklu_kenar_degisim import multi_edge_exchange
-from engel_ilp import repair_region
+
 from adaptif_kontrolcu import AdaptiveController, ContextController
-from optimalite import BoundLedger, aggregate
-from artimli_optimizasyon import IncrementalCache, reuse_plan, restore_candidate
-from surum import ALGORITHM
-from blok_butcesi import prepare_budget, allocation
-from engel_butcesi import WitnessBudget
+from algoritma import kenar
+from arastirma import delta, ldt
+from artimli_optimizasyon import IncrementalCache, restore_candidate, reuse_plan
 from baslangic_portfoyu import PortfolioScheduler
+from blok_butcesi import allocation, prepare_budget
+from coklu_kenar_degisim import multi_edge_exchange
+from engel_butcesi import WitnessBudget
+from engel_delta import guided_delta
+from engel_hipergrafi import ConflictHypergraph
+from engel_ilp import repair_region
+from hitting_set import repair_with_hitting_set
+from optimalite import BoundLedger, aggregate
+from surum import ALGORITHM
 
 _CACHE = IncrementalCache(128)
 
@@ -399,7 +402,7 @@ def optimize(
             # Global block relaxation only. Regional repair never updates this bound.
             ledger.feasible(len(F))
             import numpy as np
-            from scipy.optimize import milp, Bounds, LinearConstraint
+            from scipy.optimize import Bounds, LinearConstraint, milp
             from scipy.sparse import coo_matrix
 
             edges = sorted(E)
@@ -576,7 +579,7 @@ def optimize(
             if controller_policy == "contextual"
             else AdaptiveController(names, strategy)
         )
-        for i in range(max(0, iterations)):
+        for _i in range(max(0, iterations)):
             t = time.monotonic()
             old = len(best)
             old_bound = bound()

@@ -3,10 +3,11 @@
 import csv
 import itertools
 import json
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 import networkx as nx
+
 from algoritma import ornek
 
 

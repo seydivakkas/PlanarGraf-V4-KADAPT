@@ -134,7 +134,7 @@ Depo adındaki V4 tarihsel. Uygulama ve paket sürümü 5.0.0, ürünün K-ADAPT
 
 **Greedy karşılaştırması** — [Ölçümler, sınırlamalar ve gerçek kenar kümeleri](benchmarks/evidence/greedy/README.md). Yedi graf üzerinde üstünlük kanıtlanmadı. Çözüm kalitesi, toplam süre ve medyan süre ayrı raporlanır.
 
-Yerel HTTP hizmeti tek eşzamanlı çözüm, sekiz bağlantı işçisi ve 60 saniyede 60 çözüm isteğiyle sınırlıdır. Tarayıcı aynı kaynaktan JSON göndermelidir. Origin göndermeyen yerel istemciler kullanılabilir. Hatalı istek 400, kaynak ihlali 403, büyük gövde 413, yanlış içerik tipi 415, meşgul motor veya kota 429, iç hata 500 döndürür. Bu kontroller kimlik doğrulama sağlamaz. 60 düğüm ve 200 kenar sınırı korunur.
+Yerel HTTP hizmeti bir eşzamanlı çözüm ve sekiz bağlantı işçisiyle sınırlıdır. Ardışık karşılaştırmalarda dakika kotası uygulanmaz. Tarayıcı aynı kaynaktan JSON göndermelidir. Origin göndermeyen yerel istemciler kullanılabilir. Hatalı istek 400, kaynak ihlali 403, büyük gövde 413, yanlış içerik tipi 415, meşgul motor 429, iç hata 500 döndürür. Bu kontroller kimlik doğrulama sağlamaz. 60 düğüm ve 200 kenar sınırı korunur.
 
 Süre hedefi yumuşaktır. Devam eden tek bir çözücü çağrısı ve zorunlu son doğrulama sınırı aşabilir. `budget_exceeded` çözüm süresini, `trace_truncated` sertifika üretiminin süre nedeniyle kesildiğini bildirir. Eksik adımlarda sertifika alanı boş kalır. Geometri denetimi her zaman yapılır.
 

@@ -42,7 +42,7 @@ def solve(g, deadline, policy="block_adaptive", *, seed=0, limit=100):
     except TypeError as exc:
         raise ValueError("Node labels must be mutually sortable") from exc
 
-    counts = dict(classify=0, ldt_first=0, delta_first=0, final=0)
+    counts = {"classify": 0, "ldt_first": 0, "delta_first": 0, "final": 0}
 
     def oracle(key):
         def check(graph):
@@ -83,13 +83,13 @@ def solve(g, deadline, policy="block_adaptive", *, seed=0, limit=100):
             )
         result.add_edges_from(candidate.edges)
         trace.append(
-            dict(
-                m=m,
-                route=route,
-                diamond_lower_bound=diamonds,
-                iterations=info["iterations"],
-                kept=len(candidate.edges),
-            )
+            {
+                "m": m,
+                "route": route,
+                "diamond_lower_bound": diamonds,
+                "iterations": info["iterations"],
+                "kept": len(candidate.edges),
+            }
         )
 
     if (

@@ -3,8 +3,11 @@
 Vertices are original graph edges; hyperedges are verified subdivisions of K5
 or K3,3. All cuts and packing bounds are sound, but the pool need not be complete.
 """
+
 from collections import Counter, defaultdict
+
 import networkx as nx
+
 from algoritma import kenar, sertifika_coz
 
 
@@ -26,18 +29,18 @@ class ConflictHypergraph:
     def certificates(self):
         return tuple(sorted(self._certificates, key=self._key))
 
-    def add(self, edges, source='search'):
+    def add(self, edges, source="search"):
         """Validate the exact subdivision before admitting a new constraint."""
         w = frozenset(kenar(*e) for e in edges)
         if not w or not w <= self.original:
-            raise ValueError('Sertifika orijinal grafın boş olmayan altgrafı olmalı')
+            raise ValueError("Sertifika orijinal grafın boş olmayan altgrafı olmalı")
         if w in self._certificates:
             self._sources[w].add(source)
             return False
         try:
             kind, _, _ = sertifika_coz(nx.Graph(sorted(w)))
         except (RuntimeError, ValueError, StopIteration) as exc:
-            raise ValueError('Geçersiz Kuratowski sertifikası') from exc
+            raise ValueError("Geçersiz Kuratowski sertifikası") from exc
         self._certificates[w] = kind
         self._sources[w].add(source)
         for e in w:
@@ -81,15 +84,26 @@ class ConflictHypergraph:
         rows = []
         for w in ws[:limit]:
             overlaps = [x for x in self.related(w) if x != w]
-            rows.append({'id': ids[w], 'type': self._certificates[w],
-                         'edges': [list(e) for e in sorted(w)],
-                         'sources': sorted(self._sources[w]),
-                         'overlap_count': len(overlaps),
-                         'overlaps': [{'id': ids[x], 'shared_edges': len(w & x)}
-                                      for x in overlaps[:limit]]})
-        return {'certificate_count': len(ws), 'indexed_edges': len(self._index),
-                'incidences': sum(len(v) for v in self._index.values()),
-                'packing_lower_bound': len(self.packing()),
-                'types': dict(Counter(self._certificates.values())),
-                'sources': dict(Counter(s for w in ws for s in self._sources[w])),
-                'certificates': rows, 'truncated': len(ws) > limit}
+            rows.append(
+                {
+                    "id": ids[w],
+                    "type": self._certificates[w],
+                    "edges": [list(e) for e in sorted(w)],
+                    "sources": sorted(self._sources[w]),
+                    "overlap_count": len(overlaps),
+                    "overlaps": [
+                        {"id": ids[x], "shared_edges": len(w & x)}
+                        for x in overlaps[:limit]
+                    ],
+                }
+            )
+        return {
+            "certificate_count": len(ws),
+            "indexed_edges": len(self._index),
+            "incidences": sum(len(v) for v in self._index.values()),
+            "packing_lower_bound": len(self.packing()),
+            "types": dict(Counter(self._certificates.values())),
+            "sources": dict(Counter(s for w in ws for s in self._sources[w])),
+            "certificates": rows,
+            "truncated": len(ws) > limit,
+        }

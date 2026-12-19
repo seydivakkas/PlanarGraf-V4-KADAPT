@@ -1,20 +1,28 @@
-import json, time, random, itertools, math, webbrowser, threading, sys
+import itertools
+import json
+import math
+import random
+import sys
+import threading
+import time
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+
 import networkx as nx
-from collections import deque
+
 from algoritma import (
-    kenar,
-    graf_olustur,
-    dogrudan_yapilar,
     analiz,
-    sertifika_coz,
+    dogrudan_yapilar,
     duzlem_konum,
     geometrik_kontrol,
+    graf_olustur,
+    kenar,
+    sertifika_coz,
 )
-from kadapt import validate_disabled
-from arastirma import ldt, delta, balancers
+from arastirma import balancers, delta, ldt
 from kadapt import optimize as kadapt_optimize
+from kadapt import validate_disabled
 from surum import VERSION
 
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
@@ -520,7 +528,7 @@ def solve(data: dict) -> dict:
         )
     if mode in ("exact", "hybrid", "delta_ilp") and not r["planar_initial"]:
         import numpy as np
-        from scipy.optimize import milp, Bounds, LinearConstraint
+        from scipy.optimize import Bounds, LinearConstraint, milp
         from scipy.sparse import csr_matrix
 
         es = sorted(kenar(*e) for e in g.edges)
@@ -571,7 +579,7 @@ def solve(data: dict) -> dict:
         status = "Optimum: tüm kenarlar korundu"
         bound = g.number_of_edges()
     # Reconstruct a certificate-backed deletion trace for the actual selected solution.
-    final = set(kenar(*e) for e in h.edges)
+    final = {kenar(*e) for e in h.edges}
     work = g.copy()
     steps = []
     trace_truncated = False
@@ -597,7 +605,7 @@ def solve(data: dict) -> dict:
         )
         work.remove_edge(*chosen)
     # Any remaining extra edges are explicitly reported (normally none for maximal solutions).
-    for e in sorted(set(kenar(*e) for e in work.edges) - final):
+    for e in sorted({kenar(*e) for e in work.edges} - final):
         steps.append(
             {
                 "tur": "Optimizasyon",
@@ -676,7 +684,7 @@ def solve(data: dict) -> dict:
         "app_version": VERSION,
         "steps": steps,
         "restored": [],
-        "removed": sorted(set(kenar(*e) for e in g.edges) - final),
+        "removed": sorted({kenar(*e) for e in g.edges} - final),
         "final_edges": sorted(final),
         "positions": pos,
         "crossings": 0,
@@ -699,7 +707,6 @@ class LocalServer(ThreadingHTTPServer):
     def __init__(self, address, handler):
         self.workers = threading.BoundedSemaphore(8)
         self.solver = threading.Lock()
-        self.starts = deque()
         super().__init__(address, handler)
 
     def process_request(self, request, client_address):
@@ -719,15 +726,6 @@ class LocalServer(ThreadingHTTPServer):
         finally:
             self.workers.release()
 
-    def admit(self, now: float) -> bool:
-        # Called under solver lock. One shared window for the loopback app.
-        while self.starts and now - self.starts[0] >= 60:
-            self.starts.popleft()
-        if len(self.starts) >= 60:
-            return False
-        self.starts.append(now)
-        return True
-
 
 class Handler(BaseHTTPRequestHandler):
     def send(self, body, typ, status=200):
@@ -737,12 +735,18 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    @staticmethod
+    def json_bytes(value: dict) -> bytes:
+        return json.dumps(value, ensure_ascii=False, allow_nan=False).encode(
+            "utf-8", errors="backslashreplace"
+        )
+
     def do_GET(self):
         if self.path == "/":
             self.send((ROOT / "index.html").read_bytes(), "text/html; charset=utf-8")
         elif self.path == "/api/version":
             self.send(
-                json.dumps({"version": VERSION}).encode(),
+                self.json_bytes({"version": VERSION}),
                 "application/json; charset=utf-8",
             )
         elif self.path == "/favicon.ico":
@@ -751,7 +755,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send(b"Not found", "text/plain", 404)
 
     def error_json(self, status: int, message: str):
-        self.send(json.dumps({"error": message}).encode(), "application/json", status)
+        self.send(
+            self.json_bytes({"error": message}),
+            "application/json; charset=utf-8",
+            status,
+        )
 
     def do_POST(self):
         if self.path != "/api/solve":
@@ -789,10 +797,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self.server.solver.acquire(blocking=False):
             return self.error_json(429, "Çözüm motoru meşgul.")
         try:
-            if not self.server.admit(time.monotonic()):
-                return self.error_json(429, "Dakikalık istek sınırı aşıldı.")
             result = solve(data)
-            body = json.dumps(result, allow_nan=False).encode()
+            body = self.json_bytes(result)
         except InputError as exc:
             return self.error_json(400, str(exc))
         except Exception as exc:

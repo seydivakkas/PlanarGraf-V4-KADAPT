@@ -1,6 +1,8 @@
-import time
 import itertools as it
-import json, math
+import json
+import math
+import time
+
 import networkx as nx
 from networkx.algorithms.planar_drawing import combinatorial_embedding_to_pos
 
@@ -47,7 +49,9 @@ def metinden_graf(nodes, text):
 
 
 def matristen_graf(text):
-    rows = [l.replace(",", " ").split() for l in text.splitlines() if l.strip()]
+    rows = [
+        line.replace(",", " ").split() for line in text.splitlines() if line.strip()
+    ]
     n = len(rows)
     if any(len(r) != n or any(x not in ("0", "1") for x in r) for r in rows):
         raise ValueError("Kare 0/1 matrisi gerekli.")
@@ -285,9 +289,7 @@ def analiz(g, *, deadline=math.inf):
         else:
             h.remove_edge(*e)
     pos = duzlem_konum(h)
-    removed = sorted(
-        set(kenar(*e) for e in orig.edges) - set(kenar(*e) for e in h.edges)
-    )
+    removed = sorted({kenar(*e) for e in orig.edges} - {kenar(*e) for e in h.edges})
     return {
         "nodes": list(orig),
         "edges": sorted(kenar(*e) for e in orig.edges),
@@ -313,7 +315,7 @@ def dairesel(nodes):
 def ekrana(pos, w, h, pad=35):
     if not pos:
         return {}
-    xs, ys = zip(*pos.values())
+    xs, ys = zip(*pos.values(), strict=False)
     dx = max(xs) - min(xs)
     dy = max(ys) - min(ys)
     scale = min(

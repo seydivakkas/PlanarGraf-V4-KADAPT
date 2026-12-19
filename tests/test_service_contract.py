@@ -41,7 +41,14 @@ class ContractTest(unittest.TestCase):
                 {"Content-Type": "application/json", **(headers or {})},
             )
             response = conn.getresponse()
-            payload = json.loads(response.read())
+            self.assertEqual(
+                response.getheader("Content-Type"), "application/json; charset=utf-8"
+            )
+            raw = response.read()
+            payload = json.loads(raw)
+            if expected in (200, 400):
+                self.assertNotIn(b"\\u00", raw)
+
             self.assertEqual(response.status, expected, payload)
             return payload
         finally:
@@ -69,14 +76,11 @@ class ContractTest(unittest.TestCase):
         self.post(415, {"Content-Type": "text/plain"})
         self.post(200, {"Origin": f"http://127.0.0.1:{self.server.server_port}"})
 
-    def test_busy_and_rate_window(self):
+    def test_busy_and_serial_lab(self):
         with self.server.solver:
             self.post(429)
-        with sunucu.LocalServer(("127.0.0.1", 0), sunucu.Handler) as server:
-            for _ in range(60):
-                self.assertTrue(server.admit(0))
-            self.assertFalse(server.admit(59))
-            self.assertTrue(server.admit(60))
+        for _ in range(72):
+            self.post(200, nodes=["Gümüş"])
 
     def test_server_error_is_private_and_releases_lock(self):
         for error in (RuntimeError, ValueError):
@@ -94,7 +98,7 @@ class ContractTest(unittest.TestCase):
             patch("sunucu.time.monotonic", side_effect=[0] + [2] * 100),
         ):
             r = sunucu.solve(
-                dict(nodes=list(g), edges=list(g.edges), mode="delta", budget=1)
+                {"nodes": list(g), "edges": list(g.edges), "mode": "delta", "budget": 1}
             )
         self.assertTrue(r["trace_truncated"] and r["budget_exceeded"])
         self.assertEqual(len(r["steps"]), 1)

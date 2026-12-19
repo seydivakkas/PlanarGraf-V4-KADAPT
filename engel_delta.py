@@ -3,13 +3,13 @@
 Independent group-addition/restart heuristic inspired by DeltaSearch, not a
 reproduction of the publication. Each accepted addition must pass the oracle.
 """
+
 import time
 
 
 def _pressure(pool, current, edge):
     # A nearly complete certificate is more relevant than a distant one.
-    return sum(1.0 / max(1, len(w - current))
-               for w in pool.related([edge]))
+    return sum(1.0 / max(1, len(w - current)) for w in pool.related([edge]))
 
 
 def _priority(pool, current, group, deferred):
@@ -17,8 +17,13 @@ def _priority(pool, current, group, deferred):
     related = pool.related(group)
     blocked = sum(1 for w in related if w <= current | group)
     risk = sum(len(w & group) / max(1, len(w - current)) for w in related)
-    return (bool(group <= deferred), blocked, risk / len(group),
-            -len(group), tuple(sorted(group)))
+    return (
+        bool(group <= deferred),
+        blocked,
+        risk / len(group),
+        -len(group),
+        tuple(sorted(group)),
+    )
 
 
 def _split(pool, current, group, witness):
@@ -32,8 +37,17 @@ def _split(pool, current, group, witness):
     return (set(order[:mid]), set(order[mid:])), False
 
 
-def guided_delta(original, incumbent, pool, deadline, check, rng,
-                 bound=None, max_requests=80, max_restarts=2):
+def guided_delta(
+    original,
+    incumbent,
+    pool,
+    deadline,
+    check,
+    rng,
+    bound=None,
+    max_requests=80,
+    max_restarts=2,
+):
     """Return the best validated edge subset and auditable search statistics.
 
     The caller supplies a planar incumbent, the shared verified conflict pool,
@@ -43,24 +57,24 @@ def guided_delta(original, incumbent, pool, deadline, check, rng,
     original = frozenset(original)
     best = set(incumbent)
     if not best <= original or pool.original != original:
-        raise ValueError('Engel havuzu veya başlangıç kenarları uyuşmuyor')
+        raise ValueError("Engel havuzu veya başlangıç kenarları uyuşmuyor")
     initial = len(best)
     started = time.monotonic()
     requests = accepted = rejected = conflict_splits = fallback_splits = 0
     learned = restarts = 0
     trace = []
-    stop_reason = 'completed'
+    stop_reason = "completed"
 
     def can_continue():
         nonlocal stop_reason
         if bound is not None and len(best) >= bound():
-            stop_reason = 'bound_reached'
+            stop_reason = "bound_reached"
             return False
         if requests >= max_requests:
-            stop_reason = 'request_limit'
+            stop_reason = "request_limit"
             return False
         if time.monotonic() >= deadline:
-            stop_reason = 'deadline'
+            stop_reason = "deadline"
             return False
         return True
 
@@ -78,13 +92,13 @@ def guided_delta(original, incumbent, pool, deadline, check, rng,
             if not ranked:
                 break
             width = min(len(ranked), max(1, min(3, run)))
-            top = ranked[:min(len(ranked), max(width, width * 3))]
+            top = ranked[: min(len(ranked), max(width, width * 3))]
             deferred = set(rng.sample(top, width))
             current.difference_update(deferred)
             restarts += 1
         queue = [s for s in (missing, deferred) if s]
         while queue and can_continue():
-            queue = [g-current for g in queue if g-current]
+            queue = [g - current for g in queue if g - current]
             if not queue:
                 break
             group = min(queue, key=lambda g: _priority(pool, current, g, deferred))
@@ -106,29 +120,42 @@ def guided_delta(original, incumbent, pool, deadline, check, rng,
                 witness = frozenset(witness)
                 if witness:
                     if not witness <= candidate:
-                        raise RuntimeError('Engel aday grafın altkümesi değil')
-                    pool.add(witness, 'guided_delta')
+                        raise RuntimeError("Engel aday grafın altkümesi değil")
+                    pool.add(witness, "guided_delta")
                 if len(group) > 1:
                     parts, guided = _split(pool, current, group, witness)
                     queue.extend(p for p in parts if p)
                     if guided:
                         conflict_splits += 1
-                        split = 'conflict'
+                        split = "conflict"
                     else:
                         fallback_splits += 1
-                        split = 'balanced'
-            learned += len(pool)-before
+                        split = "balanced"
+            learned += len(pool) - before
             if len(trace) < 30:
-                trace.append({'run': run, 'group_size': len(group),
-                              'accepted': bool(ok), 'split': split,
-                              'kept': len(current), 'best_kept': len(best),
-                              'pool_size': len(pool)})
-    return best, {'initial_kept': initial, 'kept': len(best),
-                  'gain': len(best)-initial, 'requests': requests,
-                  'accepted_groups': accepted, 'rejected_groups': rejected,
-                  'conflict_splits': conflict_splits,
-                  'fallback_splits': fallback_splits,
-                  'learned_certificates': learned, 'restarts': restarts,
-                  'stop_reason': stop_reason,
-                  'seconds': round(time.monotonic()-started, 5),
-                  'trace': trace}
+                trace.append(
+                    {
+                        "run": run,
+                        "group_size": len(group),
+                        "accepted": bool(ok),
+                        "split": split,
+                        "kept": len(current),
+                        "best_kept": len(best),
+                        "pool_size": len(pool),
+                    }
+                )
+    return best, {
+        "initial_kept": initial,
+        "kept": len(best),
+        "gain": len(best) - initial,
+        "requests": requests,
+        "accepted_groups": accepted,
+        "rejected_groups": rejected,
+        "conflict_splits": conflict_splits,
+        "fallback_splits": fallback_splits,
+        "learned_certificates": learned,
+        "restarts": restarts,
+        "stop_reason": stop_reason,
+        "seconds": round(time.monotonic() - started, 5),
+        "trace": trace,
+    }
