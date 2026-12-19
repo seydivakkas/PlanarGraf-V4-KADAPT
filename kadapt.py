@@ -2,8 +2,8 @@
 Original experimental hybrid, not a reproduction or performance guarantee.
 """
 
-import math, random, time, threading
-from collections import OrderedDict, Counter
+import random, time
+from collections import Counter
 import networkx as nx
 from algoritma import kenar
 from arastirma import ldt, delta
@@ -185,6 +185,52 @@ def baseline_portfolio(
     return best, records
 
 
+DISABLABLE = frozenset(
+    {
+        "memory",
+        "cache",
+        "incremental",
+        "baselines",
+        "delta",
+        "multistart",
+        "greedy",
+        "batch",
+        "exchange",
+        "destroy_repair",
+        "ldt",
+        "local_ilp",
+        "global_ilp",
+        "hitting_set",
+        "guided_delta",
+        "multi_exchange",
+    }
+)
+
+
+def validate_disabled(values):
+    if not isinstance(values, (tuple, list, set, frozenset)) or any(
+        not isinstance(x, str) or x not in DISABLABLE for x in values
+    ):
+        raise ValueError("disabled yalnızca bilinen bileşen adlarından oluşmalıdır.")
+    return frozenset(values)
+
+
+class BlockOracle:
+    """Mutable scratch graph, owned by a single block. Boolean results only."""
+
+    def __init__(self, vertices):
+        self.graph = nx.Graph()
+        self.graph.add_nodes_from(sorted(vertices))
+        self.previous = frozenset()
+
+    def planar(self, edges) -> bool:
+        current = frozenset(edges)
+        self.graph.remove_edges_from(self.previous - current)
+        self.graph.add_edges_from(sorted(current - self.previous))
+        self.previous = current
+        return nx.check_planarity(self.graph, counterexample=False)[0]
+
+
 def optimize(
     g,
     deadline,
@@ -234,7 +280,7 @@ def optimize(
             observed.update(F)
             incumbent_observer(time.monotonic() - start, phase, frozenset(observed))
 
-    disabled = set(disabled)
+    disabled = validate_disabled(disabled)
     warm_set = frozenset(kenar(*e) for e in warm_edges) if warm_edges else frozenset()
     use_cache = reuse and "incremental" not in disabled
     snapshot = _CACHE.snapshot() if use_cache else {}
@@ -266,6 +312,7 @@ def optimize(
         )
         end = blockstart + allocated
         witness_budget = WitnessBudget(allocated)
+        planar = BlockOracle(V).planar
         witness_until = end
         pending -= weight
         preplanar = scheduling["classification"] == "planar"
@@ -310,10 +357,6 @@ def optimize(
                     stats["eager_witness_calls"] += 1
                     stats["eager_witness_seconds"] += time.monotonic() - t
             else:
-
-                def planar(edges):
-                    return nx.check_planarity(graph(V, edges), counterexample=False)[0]
-
                 if known_nonplanar:
                     ok = False
                 else:

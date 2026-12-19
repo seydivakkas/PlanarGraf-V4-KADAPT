@@ -306,9 +306,18 @@ def balancers(g, initial, weights, method, deadline, iterations):
     best_metrics = None
     evaluations = 0
     zero = np.zeros(sizes[-1])
-    base = metrics(coords(zero))
+    try:
+        basepos = coords(zero)
+    except np.linalg.LinAlgError:
+        return initial, dict(
+            method=method,
+            evaluations=0,
+            before=None,
+            after=None,
+            note="Tekil sistem, ilk çizim korundu.",
+        )
+    base = metrics(basepos)
     best_score = float(base @ ws)
-    basepos = coords(zero)
 
     def quant(p):
         return {v: tuple(int(round(float(x) * 1000000)) for x in p[ids[v]]) for v in g}
@@ -358,7 +367,7 @@ def balancers(g, initial, weights, method, deadline, iterations):
                     "maxfun": max(200, min(3000, len(zero) * 10)),
                 },
             )
-        except TimeoutError:
+        except (TimeoutError, np.linalg.LinAlgError):
             pass
         q = quant(own_pos)
         s = float(own_metrics @ ws)

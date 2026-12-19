@@ -1,7 +1,7 @@
 [project]
 name = "planargraf-kadapt"
-version = "4.1.0"
-description = "PlanarGraf V4 — K-ADAPT: Dinamik Graf Düzlemselleştirme ve Kuratowski Analiz Laboratuvarı"
+version = "5.0.0"
+description = "PlanarGraf V5 — K-ADAPT: Dinamik Graf Düzlemselleştirme ve Kuratowski Analiz Laboratuvarı"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.11"
@@ -26,6 +26,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
+    "ruff==0.17.8",
 ]
 
 [tool.pytest.ini_options]

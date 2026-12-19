@@ -37,11 +37,15 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
 
-      - name: K-ADAPT V4 kabul testleri
-        run: python -m unittest tests.test_kadapt -v
+      - name: Python statik denetimi
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
+        run: |
+          python -m pip install ruff==0.17.8
+          ruff check --select E9,F *.py benchmarks/paired_greedy.py tests/test_service_contract.py
+          ruff format --check algoritma.py arastirma.py kadapt.py sunucu.py benchmarks/paired_greedy.py tests/test_service_contract.py
 
-      - name: V2/V3 regresyon ve araştırma motoru testleri
-        run: python -m unittest tests.test_motor tests.test_arastirma tests.test_r15_core tests.test_r15_anytime tests.test_r15_face -v
+      - name: Tüm birim ve regresyon testleri
+        run: python -m unittest discover -s tests -p "test_*.py" -v
 
       - name: Yerel HTTP sunucu duman testi
         run: |

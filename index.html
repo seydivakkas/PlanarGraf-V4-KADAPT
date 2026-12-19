@@ -2217,8 +2217,9 @@
           resultConfig = body;
           step = 0;
           render();
-          $("hint").textContent =
-            "Analiz tamamlandı. Zaman çizelgesinden adımları incele.";
+          $("hint").textContent = r.trace_truncated
+            ? "Süre doldu. Çözüm doğrulandı. Kalan silme adımları sertifikasız gösteriliyor."
+            : "Analiz tamamlandı. Zaman çizelgesinden adımları incele.";
         } catch (e) {
           $("hint").textContent = e.message;
           $("labState").textContent = e.message;

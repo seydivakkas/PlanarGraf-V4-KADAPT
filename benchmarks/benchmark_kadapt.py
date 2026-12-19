@@ -45,8 +45,8 @@ def main():
                 geometry_verified=r['geometry_verified'],
                 budget_seconds=1,
             ))
-    out_csv = Path(__file__).resolve().parent / 'benchmark_kadapt.csv'
-    with open(out_csv, 'w', newline='', encoding='utf-8-sig') as f:
+    out_csv = Path('benchmark_kadapt_run.csv')
+    with open(out_csv, 'x', newline='', encoding='utf-8-sig') as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0]))
         w.writeheader()
         w.writerows(rows)

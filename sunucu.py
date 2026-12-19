@@ -2,7 +2,17 @@ import json, time, random, itertools, math, webbrowser, threading, sys
 from pathlib import Path
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import networkx as nx
-from algoritma import *
+from collections import deque
+from algoritma import (
+    kenar,
+    graf_olustur,
+    dogrudan_yapilar,
+    analiz,
+    sertifika_coz,
+    duzlem_konum,
+    geometrik_kontrol,
+)
+from kadapt import validate_disabled
 from arastirma import ldt, delta, balancers
 from kadapt import optimize as kadapt_optimize
 from surum import VERSION
@@ -45,6 +55,8 @@ def _local_exchange(g, start_graph, deadline, iterations, seed):
             if not choices:
                 continue
             candidate.remove_edge(*rng.choice(choices))
+            if not nx.is_planar(candidate):
+                continue
         for f in missing:
             if time.monotonic() >= deadline:
                 break
@@ -188,7 +200,7 @@ def run_custom_hybrid(g, start, budget, iterations, cfg, reuse_default=True):
         "local": "Yerel Kenar Değişimi",
     }
     if stage1 == "greedy":
-        r1 = analiz(g)
+        r1 = analiz(g, deadline=d1)
         h = nx.Graph()
         h.add_nodes_from(g)
         h.add_edges_from(r1["final_edges"])
@@ -200,7 +212,7 @@ def run_custom_hybrid(g, start, budget, iterations, cfg, reuse_default=True):
         h, r1 = delta(g, d1, max(1, iterations), seed=seed)
         total_rounds += r1["iterations"]
     elif stage1 == "local":
-        r0 = analiz(g)
+        r0 = analiz(g, deadline=d1)
         h0 = nx.Graph()
         h0.add_nodes_from(g)
         h0.add_edges_from(r0["final_edges"])
@@ -348,7 +360,50 @@ def run_custom_hybrid(g, start, budget, iterations, cfg, reuse_default=True):
     return h, status, best_bound, total_rounds, research
 
 
-def solve(data):
+class InputError(ValueError):
+    """Invalid request, distinct from a failure inside a solver."""
+
+
+def _validate(data: dict) -> nx.Graph:
+    if not isinstance(data, dict):
+        raise ValueError("JSON nesnesi gerekli.")
+    disabled = data.get("disabled", [])
+    if not isinstance(disabled, list):
+        raise ValueError("disabled bir dizi olmalıdır.")
+    validate_disabled(disabled)
+    cfg = data.get("custom_hybrid", {})
+    if not isinstance(cfg, dict):
+        raise ValueError("custom_hybrid nesne olmalıdır.")
+    for obj, names in (
+        (data, ("budget", "seed", "iterations")),
+        (cfg, ("seed", "ilp_share")),
+    ):
+        for name in names:
+            if name in obj and type(obj[name]) is not int:
+                raise ValueError(f"{name} tam sayı olmalıdır.")
+    for obj, names in (
+        (data, ("reuse", "optimize")),
+        (cfg, ("reuse", "use_global_ilp")),
+    ):
+        for name in names:
+            if name in obj and type(obj[name]) is not bool:
+                raise ValueError(f"{name} mantıksal değer olmalıdır.")
+    for key, choices in {
+        "strategy": ("fast", "balanced", "exact"),
+        "block_budget": ("equal", "weighted"),
+        "witness_policy": ("eager", "budgeted"),
+        "portfolio_policy": ("fixed", "adaptive"),
+        "controller_policy": ("legacy", "contextual"),
+        "drawing_method": ("legacy", "angle", "edge", "face", "balancer_hybrid"),
+    }.items():
+        if key in data and data[key] not in choices:
+            raise ValueError(f"Geçersiz {key}")
+    if cfg.get("stage1", "delta") not in CUSTOM_STAGE1:
+        raise ValueError("Geçersiz başlangıç motoru")
+    ops = cfg.get("refine_ops", [])
+    if not isinstance(ops, list) or any(op not in CUSTOM_REFINE_OPS for op in ops):
+        raise ValueError("Geçersiz özel hibrit bileşeni")
+
     if (
         not isinstance(data, dict)
         or not isinstance(data.get("nodes"), list)
@@ -367,10 +422,10 @@ def solve(data):
         )
     ):
         raise ValueError("Beş sonlu sayısal çizim ağırlığı gerekli.")
-    weights = [max(0, min(100, float(v))) for v in weights]
+    if len(data["nodes"]) > 60 or len(data["edges"]) > 200:
+        raise ValueError("En çok 60 düğüm ve 200 kenar kabul edilir.")
     g = graf_olustur(data["nodes"], data["edges"])
-    if len(g) > 60 or g.number_of_edges() > 200:
-        raise ValueError("Bu sürüm en çok 60 düğüm ve 200 kenar kabul eder.")
+
     mode = data.get("mode", "greedy")
     if mode not in (
         "greedy",
@@ -384,9 +439,21 @@ def solve(data):
         "custom_hybrid",
     ):
         raise ValueError("Bilinmeyen çözüm motoru")
+    return g
+
+
+def solve(data: dict) -> dict:
+    try:
+        g = _validate(data)
+    except (ValueError, OverflowError) as exc:
+        raise InputError(str(exc)) from exc
+    mode = data.get("mode", "greedy")
+    weights = [
+        max(0, min(100, float(v))) for v in data.get("weights", [80, 60, 50, 70, 75])
+    ]
     start = time.monotonic()
     budget = max(1, min(120, int(data.get("budget", 10))))
-    if mode in ("kadapt", "custom_hybrid"):
+    if mode in ("kadapt", "custom_hybrid", "ldt", "delta", "delta_ilp"):
         planar = nx.check_planarity(g)[0]
         r = {
             "nodes": sorted(g),
@@ -396,7 +463,7 @@ def solve(data):
             "removed": [],
         }
     else:
-        r = analiz(g)
+        r = analiz(g, deadline=start + budget)
     initial = nx.Graph()
     initial.add_nodes_from(g)
     initial.add_edges_from(r.get("final_edges", []))
@@ -448,34 +515,10 @@ def solve(data):
         if not nx.check_planarity(h)[0]:
             raise RuntimeError("Araştırma motoru geçersiz graf üretti")
     if mode in ("local", "hybrid"):
-        # Independent edge-exchange heuristic, not the 2024 paper implementation.
-        all_edges = sorted(kenar(*e) for e in g.edges)
-        for _ in range(min(1000, max(0, int(data.get("iterations", 100))))):
-            if time.monotonic() - start > budget:
-                break
-            missing = [e for e in all_edges if not h.has_edge(*e)]
-            if not missing:
-                break
-            e = rng.choice(missing)
-            candidate = h.copy()
-            candidate.add_edge(*e)
-            ok, cert = nx.check_planarity(candidate, counterexample=True)
-            if not ok:
-                choices = [kenar(*x) for x in cert.edges if kenar(*x) != e]
-                if not choices:
-                    continue
-                candidate.remove_edge(*rng.choice(choices))
-            for f in missing:
-                if time.monotonic() - start >= budget:
-                    break
-                if not candidate.has_edge(*f):
-                    candidate.add_edge(*f)
-                    if not nx.check_planarity(candidate)[0]:
-                        candidate.remove_edge(*f)
-            rounds += 1
-            if candidate.number_of_edges() > h.number_of_edges():
-                h = candidate
-    if mode in ("exact", "hybrid", "delta_ilp") and r["removed"]:
+        h, rounds = _local_exchange(
+            g, h, start + budget, data.get("iterations", 100), 42
+        )
+    if mode in ("exact", "hybrid", "delta_ilp") and not r["planar_initial"]:
         import numpy as np
         from scipy.optimize import milp, Bounds, LinearConstraint
         from scipy.sparse import csr_matrix
@@ -524,14 +567,18 @@ def solve(data):
             upper.append(len(witness) - 1)
         if status != "Optimum kanıtlandı":
             status = "Geçerli çözüm; optimumluk kanıtlanmadı"
-    elif mode not in ("kadapt", "custom_hybrid") and not r["removed"]:
+    elif mode not in ("kadapt", "custom_hybrid") and r["planar_initial"]:
         status = "Optimum: tüm kenarlar korundu"
         bound = g.number_of_edges()
     # Reconstruct a certificate-backed deletion trace for the actual selected solution.
     final = set(kenar(*e) for e in h.edges)
     work = g.copy()
     steps = []
-    while True:
+    trace_truncated = False
+    while work.number_of_edges() > len(final):
+        if time.monotonic() >= start + budget:
+            trace_truncated = True
+            break
         ok, cert = nx.check_planarity(work, counterexample=True)
         if ok:
             break
@@ -601,13 +648,13 @@ def solve(data):
             pos,
             weights,
             method,
-            time.monotonic() + min(8, budget),
+            min(start + budget, time.monotonic() + 8),
             max(1, int(data.get("iterations", 100))),
         )
         # Barycentric results use normalized metrics; legacy cost is not comparable.
         before = best = 0.0
     if data.get("optimize") and method == "legacy" and len(g) <= 35:
-        deadline = time.monotonic() + min(3, budget)
+        deadline = min(start + budget, time.monotonic() + 3)
         for _ in range(220):
             if not pos or time.monotonic() > deadline:
                 break
@@ -624,6 +671,8 @@ def solve(data):
         raise RuntimeError("Geometri doğrulanamadı: " + str(issues[:3]))
     return {
         **r,
+        "trace_truncated": trace_truncated,
+        "budget_exceeded": time.monotonic() > start + budget,
         "app_version": VERSION,
         "steps": steps,
         "restored": [],
@@ -642,6 +691,42 @@ def solve(data):
         "research": research,
         "drawing_research": drawing,
     }
+
+
+class LocalServer(ThreadingHTTPServer):
+    """Limit handler threads before creating them, not just the listen queue."""
+
+    def __init__(self, address, handler):
+        self.workers = threading.BoundedSemaphore(8)
+        self.solver = threading.Lock()
+        self.starts = deque()
+        super().__init__(address, handler)
+
+    def process_request(self, request, client_address):
+        if not self.workers.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            request.settimeout(5)
+            super().process_request(request, client_address)
+        except BaseException:
+            self.workers.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.workers.release()
+
+    def admit(self, now: float) -> bool:
+        # Called under solver lock. One shared window for the loopback app.
+        while self.starts and now - self.starts[0] >= 60:
+            self.starts.popleft()
+        if len(self.starts) >= 60:
+            return False
+        self.starts.append(now)
+        return True
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -665,26 +750,57 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.send(b"Not found", "text/plain", 404)
 
+    def error_json(self, status: int, message: str):
+        self.send(json.dumps({"error": message}).encode(), "application/json", status)
+
     def do_POST(self):
         if self.path != "/api/solve":
-            self.send(b"Not found", "text/plain", 404)
-            return
+            return self.error_json(404, "Adres bulunamadı.")
+        hosts = {f"{h}:{self.server.server_port}" for h in ("127.0.0.1", "localhost")}
+        host = self.headers.get("Host")
+        if self.headers.get_all("Host") != [host] or host not in hosts:
+            return self.error_json(403, "Geçersiz sunucu adı.")
+        if self.headers.get_all("Origin", []) not in ([], ["http://" + host]):
+            return self.error_json(403, "Geçersiz istek kaynağı.")
+        if self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none"):
+            return self.error_json(403, "Bağlam dışı istek.")
+        if (
+            self.headers.get_content_type() != "application/json"
+            or len(self.headers.get_all("Content-Type", [])) != 1
+        ):
+            return self.error_json(415, "application/json gerekli.")
+        lengths = self.headers.get_all("Content-Length", [])
+        if "Transfer-Encoding" in self.headers or len(lengths) != 1:
+            return self.error_json(400, "Tek bir içerik uzunluğu gerekli.")
         try:
-            n = int(self.headers.get("Content-Length", "0"))
-            if not 0 < n <= 1000000:
-                raise ValueError("Geçersiz girdi boyutu")
-            d = json.loads(self.rfile.read(n))
-            result = solve(d)
-            self.send(
-                json.dumps(result, ensure_ascii=False).encode(),
-                "application/json; charset=utf-8",
-            )
-        except Exception as e:
-            self.send(
-                json.dumps({"error": str(e)}, ensure_ascii=False).encode(),
-                "application/json; charset=utf-8",
-                400,
-            )
+            n = int(lengths[0])
+            if n > 1000000:
+                return self.error_json(413, "İstek çok büyük.")
+            if n <= 0:
+                raise ValueError()
+            raw = self.rfile.read(n)
+            if len(raw) != n:
+                raise ValueError()
+            data = json.loads(raw.decode("utf-8"))
+        except TimeoutError:
+            return self.error_json(408, "Okuma süresi doldu.")
+        except (ValueError, RecursionError):
+            return self.error_json(400, "Geçersiz JSON veya uzunluk.")
+        if not self.server.solver.acquire(blocking=False):
+            return self.error_json(429, "Çözüm motoru meşgul.")
+        try:
+            if not self.server.admit(time.monotonic()):
+                return self.error_json(429, "Dakikalık istek sınırı aşıldı.")
+            result = solve(data)
+            body = json.dumps(result, allow_nan=False).encode()
+        except InputError as exc:
+            return self.error_json(400, str(exc))
+        except Exception as exc:
+            self.log_error("Solve failure %s", type(exc).__name__)
+            return self.error_json(500, "İç çözüm hatası.")
+        finally:
+            self.server.solver.release()
+        self.send(body, "application/json; charset=utf-8")
 
 
 if __name__ == "__main__":
@@ -692,7 +808,7 @@ if __name__ == "__main__":
     port = 8765
     for p in range(8765, 8776):
         try:
-            server = ThreadingHTTPServer(("127.0.0.1", p), Handler)
+            server = LocalServer(("127.0.0.1", p), Handler)
             port = p
             break
         except OSError:

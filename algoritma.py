@@ -1,3 +1,4 @@
+import time
 import itertools as it
 import json, math
 import networkx as nx
@@ -228,7 +229,7 @@ def duzlem_konum(g):
     return pos
 
 
-def analiz(g):
+def analiz(g, *, deadline=math.inf):
     if g.is_directed() or g.is_multigraph() or nx.number_of_selfloops(g):
         raise ValueError("Basit yönsüz graf gerekli")
     orig = nx.Graph()
@@ -238,12 +239,19 @@ def analiz(g):
     steps = []
     planar, cert = nx.check_planarity(h, counterexample=True)
     direct = dogrudan_yapilar(h) if not planar else {"K5": None, "K3,3": None}
+    initially_planar = planar
     while not planar:
+        if time.monotonic() >= deadline:
+            # Preserve connectivity if no feasible incumbent was reached in time.
+            h = nx.minimum_spanning_tree(h)
+            break
         kind, branch, paths = sertifika_coz(cert)
         witness = sorted(kenar(*e) for e in cert.edges)
         choices = sorted(witness, key=lambda e: (-h.degree(e[0]) - h.degree(e[1]), e))
         chosen = choices[0]
         for e in choices:
+            if time.monotonic() >= deadline:
+                break
             h.remove_edge(*e)
             ok = nx.check_planarity(h)[0]
             h.add_edge(*e)
@@ -261,9 +269,15 @@ def analiz(g):
             }
         )
         h.remove_edge(*chosen)
+        if time.monotonic() >= deadline:
+            if not nx.is_planar(h):
+                h = nx.minimum_spanning_tree(h)
+            break
         planar, cert = nx.check_planarity(h, counterexample=True)
     restored = []
     for step in reversed(steps):
+        if time.monotonic() >= deadline:
+            break
         e = step["kaldirilan"]
         h.add_edge(*e)
         if nx.check_planarity(h)[0]:
@@ -284,7 +298,7 @@ def analiz(g):
         "final_edges": sorted(kenar(*e) for e in h.edges),
         "positions": pos,
         "crossings": 0,
-        "planar_initial": not steps,
+        "planar_initial": initially_planar,
     }
 
 
