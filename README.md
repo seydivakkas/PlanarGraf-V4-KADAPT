@@ -31,7 +31,7 @@
   - **2. Aşama (Dinamik İyileştirme)**: Engel belleği, planarlık önbelleği, artımlı blok yeniden kullanımı, `Batch`, `Exchange`, `Yık/Onar (LNS)`, `LDT+` ve `Yerel ILP` bileşenlerini tek tek açıp kapatma.
   - **3. Aşama (Kesinlik ve Bütçe Paylaşımı)**: İsteğe bağlı Global Blok ILP optimumluk kanıtı ve dinamik Sezgisel/ILP süre payı kaydırıcısı.
   - **Şablonlar, Kayıt ve Karşılaştırma**: Hazır hibrit şablonları, tarayıcıda (`localStorage`) kendi adıyla kaydetme/yükleme, aşama bazlı kazanç dökümü ve diğer 8 standart motorla aynı tabloda soğuk karşılaştırma.
-- **Dokuz Gerçek Çözüm Motoru ve Soğuk Karşılaştırma**: Aynı grafı `K-ADAPT V2`, `✦ Özel Hibrit Yöntemim`, `Greedy`, `Yerel Kenar Değişimi`, `LDT+ (ESA 2024)`, `ΔSearch MPS (2026)`, `ΔSearch + ILP`, `Kuratowski + ILP` ve `Hibrit` motorlarında eşit süre bütçesiyle soğuk (cache kapalı) karşılaştırma.
+- **On Çözüm Seçeneği ve Soğuk Karşılaştırma**: Aynı grafı `Hızlı LDT+`, `K-ADAPT V2`, `✦ Özel Hibrit Yöntemim`, `Greedy`, `Yerel Kenar Değişimi`, `LDT+ (ESA 2024)`, `ΔSearch MPS (2026)`, `ΔSearch + ILP`, `Kuratowski + ILP` ve `Hibrit` motorlarında eşit süre bütçesiyle soğuk (cache kapalı) karşılaştırma.
 - **Çizim Optimizasyon Stüdyosu (`arastirma.py`)**: Chrobak–Payne başlangıç yerleşimi üzerine **Pupyrev (GD 2026)** esinli softmax barysentrik `AngleBalancer`, `EdgeBalancer`, `FaceBalancer` ve `Hibrit Balancer` uyarlamaları.
 - **Bağımsız Tam Sayı Geometrik Doğrulama**: Teslim edilen her çizim; düğüm çakışması, düğümün kenar üzerinde kalması ve iki kenarın kesişmesi açısından kesin tam sayı yönelim aritmetiğiyle doğrulanır (**0 kesişim garantisi**). Geçersiz aday çizimler reddedilir.
 
@@ -128,6 +128,20 @@ python benchmarks/paired_greedy.py yeni_olcum.csv
 
 ---
 
+## Hızlı çekirdek ve araştırma yolu
+
+**Varsayılan arayüz seçimi çok başlangıçlı LDT+.** [M03 kararı ve ölçüm yöntemi](benchmarks/M03.md). API çağrısında `"mode": "quick"` kullanın. Bu seçimde süre hedefi 250 ms, son doğrulama NetworkX üzerindedir. Araştırma laboratuvarı ve `kadapt` seçimi tam V2'yi kullanır. Modu olmayan eski API istemcilerinde Greedy korunur. Hızlı modda silme listesi sertifikasız gösterilir.
+
+Yalnız çekirdek için `python -m pip install .`, Rustworkx desteği için `python -m pip install ".[native]"` kullanın. Uygulama, Windows ve araştırma testleri için requirements.txt gereklidir. Kurulu paketten örnek kullanım aşağıdadır.
+
+```python
+from time import monotonic
+import networkx as nx
+from planargraf import multistart_ldt
+from planargraf.native import native  # isteğe bağlı
+h, info = multistart_ldt(nx.complete_graph(6), monotonic()+0.25, planarity_check=native)
+```
+
 ## Ürün ve araştırma sınırı
 
 Depo adındaki V4 tarihsel. Uygulama ve paket sürümü 5.0.0, ürünün K-ADAPT motoru V2. R15.02–04 modülleri araştırma deneylerinde kullanılıyor. Bu modüller sunucuya bağlı değil. Ayrı dallardaki sonraki sonuçlar bu ürünün performansı olarak yorumlanamaz.
@@ -180,6 +194,8 @@ Süre hedefi yumuşaktır. Devam eden tek bir çözücü çağrısı ve zorunlu 
 ├── kadapt_v3_anytime.py              # R15.03
 ├── kadapt_v3_face.py                 # R15.04
 ├── sunucu.py                         # Yerel HTTP API ve sunucu (127.0.0.1:8765)
+├── src/planargraf/                   # Bağımsız LDT+ çekirdeği ve Rustworkx seçeneği
+├── web/                              # ES modülleri, API, graf işlemleri ve CSS
 ├── index.html                        # Etkileşimli Türkçe tek sayfa graf laboratuvarı
 ├── baslat.bat                        # Windows hızlı başlatıcı
 ├── requirements.txt                  # Python bağımlılıkları

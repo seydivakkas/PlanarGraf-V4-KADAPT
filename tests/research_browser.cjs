@@ -19,6 +19,14 @@ const server=spawn(process.env.PYTHON||'python',['sunucu.py','--no-browser'],{st
     const page=await browser.newPage({acceptDownloads:true});
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.goto('http://127.0.0.1:8765/');
+    assert.equal(await page.locator('#mode').inputValue(),'quick');
+    const quickResponse=page.waitForResponse(r=>r.url().endsWith('/api/solve'));
+    await page.locator('#run').click();
+    const quick=await (await quickResponse).json();
+    assert.equal(quick.mode,'quick');
+    assert.equal(quick.geometry_verified,true);
+    assert.equal(quick.research.oracle,'rustworkx');
+    await page.waitForFunction(()=>!document.querySelector('#labSolve').disabled);
     await page.locator('[data-page=research]').click();
     await page.locator('#budget').evaluate(e=>e.value='2');
     await page.locator('#iterations').evaluate(e=>e.value='20');

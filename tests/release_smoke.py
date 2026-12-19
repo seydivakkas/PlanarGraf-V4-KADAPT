@@ -25,15 +25,18 @@ def smoke(command):
             time.sleep(.25)
         else: raise RuntimeError('V5 server not ready')
         assert b'researchpanel' in request('/')
+        for asset in ("app.mjs","graph.mjs","api.mjs","style.css"):
+            assert request("/web/"+asset)
         nodes=list('123456')
         edges=[[a,b] for i,a in enumerate(nodes) for b in nodes[i+1:]]
-        for mode in ('kadapt','custom_hybrid'):
+        for mode in ('quick','kadapt','custom_hybrid'):
             body=dict(nodes=nodes,edges=edges,mode=mode,budget=3,iterations=30,reuse=False,strategy='exact')
             if mode=='custom_hybrid':
                 body['custom_hybrid']=dict(name='V5 release',stage1='delta',refine_ops=['memory','cache','hitting_set','guided_delta','multi_exchange','local_ilp'],use_global_ilp=True,ilp_share=40)
             r=json.loads(request('/api/solve',body))
             assert r['app_version']=='5.0.0' and r['geometry_verified'] and r['crossings']==0
             assert len(r['final_edges'])==12 and len(r['removed'])==3
+            if mode=='quick': assert r['research']['oracle']=='rustworkx'
             if mode=='kadapt':
                 k=r['research']; assert k['algorithm']=='K-ADAPT V2' and k['optimal']
                 for b in k['blocks']:

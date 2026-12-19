@@ -23,7 +23,15 @@ from algoritma import (
 from arastirma import balancers, delta, ldt
 from kadapt import optimize as kadapt_optimize
 from kadapt import validate_disabled
+from src.planargraf import multistart_ldt
 from surum import VERSION
+
+try:
+    from src.planargraf.native import native
+except ModuleNotFoundError as exc:
+    if exc.name != "rustworkx":
+        raise
+    native = None
 
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 
@@ -436,6 +444,7 @@ def _validate(data: dict) -> nx.Graph:
 
     mode = data.get("mode", "greedy")
     if mode not in (
+        "quick",
         "greedy",
         "local",
         "exact",
@@ -461,7 +470,7 @@ def solve(data: dict) -> dict:
     ]
     start = time.monotonic()
     budget = max(1, min(120, int(data.get("budget", 10))))
-    if mode in ("kadapt", "custom_hybrid", "ldt", "delta", "delta_ilp"):
+    if mode in ("quick", "kadapt", "custom_hybrid", "ldt", "delta", "delta_ilp"):
         planar = nx.check_planarity(g)[0]
         r = {
             "nodes": sorted(g),
@@ -482,6 +491,18 @@ def solve(data: dict) -> dict:
     rng = random.Random(42)
     research = {}
     drawing = {}
+    if mode == "quick":
+        budget = min(budget, 0.25)
+        h, research = multistart_ldt(
+            g,
+            start + budget,
+            max(1, min(1000, data.get("iterations", 100))),
+            data.get("seed", 42),
+            planarity_check=native,
+        )
+        research["oracle"] = "rustworkx" if native else "networkx"
+        rounds = research["iterations"]
+        status = "Çok başlangıçlı LDT+"
     if mode == "custom_hybrid":
         h, status, bound, rounds, research = run_custom_hybrid(
             g,
@@ -575,7 +596,11 @@ def solve(data: dict) -> dict:
             upper.append(len(witness) - 1)
         if status != "Optimum kanıtlandı":
             status = "Geçerli çözüm; optimumluk kanıtlanmadı"
-    elif mode not in ("kadapt", "custom_hybrid") and r["planar_initial"]:
+    elif (
+        mode not in ("kadapt", "custom_hybrid")
+        and r["planar_initial"]
+        and h.size() == g.size()
+    ):
         status = "Optimum: tüm kenarlar korundu"
         bound = g.number_of_edges()
     # Reconstruct a certificate-backed deletion trace for the actual selected solution.
@@ -584,7 +609,7 @@ def solve(data: dict) -> dict:
     steps = []
     trace_truncated = False
     while work.number_of_edges() > len(final):
-        if time.monotonic() >= start + budget:
+        if mode == "quick" or time.monotonic() >= start + budget:
             trace_truncated = True
             break
         ok, cert = nx.check_planarity(work, counterexample=True)
@@ -744,6 +769,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/":
             self.send((ROOT / "index.html").read_bytes(), "text/html; charset=utf-8")
+        elif self.path in (
+            "/web/app.mjs",
+            "/web/api.mjs",
+            "/web/graph.mjs",
+            "/web/style.css",
+        ):
+            kind = "text/css" if self.path.endswith(".css") else "text/javascript"
+            self.send((ROOT / self.path[1:]).read_bytes(), kind + "; charset=utf-8")
         elif self.path == "/api/version":
             self.send(
                 self.json_bytes({"version": VERSION}),

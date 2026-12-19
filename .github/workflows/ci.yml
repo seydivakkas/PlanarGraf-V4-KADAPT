@@ -41,8 +41,8 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
         run: |
           python -m pip install ruff==0.17.8
-          ruff check *.py benchmarks/paired_greedy.py tests/test_service_contract.py tests/test_greedy_evidence.py
-          ruff format --check *.py benchmarks/paired_greedy.py tests/test_service_contract.py tests/test_greedy_evidence.py
+          ruff check *.py src benchmarks/m03*.py benchmarks/m04*.py tests/test_quick.py benchmarks/paired_greedy.py tests/test_service_contract.py tests/test_greedy_evidence.py
+          ruff format --check *.py src benchmarks/m03*.py benchmarks/m04*.py tests/test_quick.py benchmarks/paired_greedy.py tests/test_service_contract.py tests/test_greedy_evidence.py
 
       - name: Tüm birim ve regresyon testleri
         run: python -m unittest discover -s tests -p "test_*.py" -v
@@ -139,4 +139,5 @@ jobs:
           node-version: "22"
       - run: npm install --no-save playwright@1.51.1
       - run: npx playwright install --with-deps chromium
+      - run: node --test tests/web.test.mjs
       - run: node tests/research_browser.cjs
