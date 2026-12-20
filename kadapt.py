@@ -21,7 +21,15 @@ from engel_hipergrafi import ConflictHypergraph
 from engel_ilp import repair_region
 from hitting_set import repair_with_hitting_set
 from optimalite import BoundLedger, aggregate
+from src.planargraf.core import bridges
 from surum import ALGORITHM
+
+try:
+    from src.planargraf.native import edge_checker
+except ModuleNotFoundError as exc:
+    if exc.name != "rustworkx":
+        raise
+    edge_checker = None
 
 _CACHE = IncrementalCache(128)
 
@@ -218,20 +226,11 @@ def validate_disabled(values):
     return frozenset(values)
 
 
-class BlockOracle:
-    """Mutable scratch graph, owned by a single block. Boolean results only."""
-
-    def __init__(self, vertices):
-        self.graph = nx.Graph()
-        self.graph.add_nodes_from(sorted(vertices))
-        self.previous = frozenset()
-
-    def planar(self, edges) -> bool:
-        current = frozenset(edges)
-        self.graph.remove_edges_from(self.previous - current)
-        self.graph.add_edges_from(sorted(current - self.previous))
-        self.previous = current
-        return nx.check_planarity(self.graph, counterexample=False)[0]
+def block_checker(vertices):
+    """Bind vertex labels once, without a Python scratch graph or edge diffs."""
+    if edge_checker is not None:
+        return edge_checker(vertices)
+    return lambda edges: nx.is_planar(graph(vertices, edges))
 
 
 def optimize(
@@ -315,7 +314,7 @@ def optimize(
         )
         end = blockstart + allocated
         witness_budget = WitnessBudget(allocated)
-        planar = BlockOracle(V).planar
+        planar = block_checker(V)
         witness_until = end
         pending -= weight
         preplanar = scheduling["classification"] == "planar"
@@ -351,7 +350,7 @@ def optimize(
                     stats["planarity_cache_hits"] += 1
                     return ok, w
                 known_nonplanar = True
-            if witness_policy == "eager":
+            if witness_policy == "eager" and witness:
                 stats["planarity_calls"] += 1
                 t = time.monotonic()
                 ok, c = nx.check_planarity(graph(V, F), counterexample=witness)
@@ -528,6 +527,13 @@ def optimize(
             )
             witness_until = end
             active_source = "initial"
+
+        # Repair interrupted portfolio starts and warm fragments before exposing them.
+        def reconnect(edges):
+            edges.update(bridges(V, edges, key[1]))
+
+        if not preplanar:
+            reconnect(F)
         publish(E, F, "baseline")
         # Learn the original witness after acquiring a feasible baseline, not before.
         if not ok and not skip_search and time.monotonic() < end:
@@ -690,6 +696,8 @@ def optimize(
             if not check(cand)[0]:
                 stats["rejected_candidates"] += 1
                 cand = base
+            cand = set(cand)
+            reconnect(cand)
             if len(cand) >= len(current) or (
                 name == "destroy_repair" and len(cand) >= len(best) - 2
             ):
@@ -803,7 +811,9 @@ def optimize(
             _CACHE.store(key, best, ub, conflicts.certificates())
     h = graph(g, all_kept)
     stats["planarity_calls"] += 1
-    if not nx.check_planarity(h)[0]:
+    if not nx.check_planarity(h)[0] or nx.number_connected_components(
+        h
+    ) != nx.number_connected_components(g):
         raise RuntimeError("Blok birleşimi geçersiz")
     if incumbent_observer is not None:
         if observed != all_kept and len(observed) != len(all_kept):

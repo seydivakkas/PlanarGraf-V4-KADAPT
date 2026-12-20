@@ -42,3 +42,55 @@ class QuickTest(unittest.TestCase):
         self.assertTrue(nx.is_planar(h))
         self.assertTrue(set(h.edges) <= set(g.edges))
         self.assertEqual(nx.number_connected_components(h), 2)
+
+
+class ConnectivityTest(unittest.TestCase):
+    def test_interrupted_delta_joins_only_input_components(self):
+        from arastirma import delta
+
+        g = nx.complete_graph(8)
+        g.remove_edges_from([(2, 3), (2, 4), (2, 5), (2, 6)])
+        g.add_edges_from([(7, 8), (8, 9)])
+        g.add_node(10)
+        # The first half of the 26 edges is planar but omits the tail.
+        with patch("arastirma.tamamla"):
+            h, meta = delta(g, time.monotonic() + 2, 2)
+        self.assertEqual(meta["iterations"], 2)
+        self.assertEqual(h.size(), 15)
+        self.assertTrue(nx.is_planar(h))
+        self.assertEqual(
+            list(nx.connected_components(g)), list(nx.connected_components(h))
+        )
+
+    def test_checkpoint_repairs_disconnected_portfolio(self):
+        from kadapt import graph, optimize
+
+        g = nx.complete_graph(6)
+        edges = set(nx.complete_graph(4).edges)
+        snapshots = []
+        with patch("kadapt.baseline_portfolio", return_value=(edges, [])):
+            h, meta = optimize(
+                g,
+                time.monotonic() + 1,
+                0,
+                reuse=False,
+                incumbent_observer=lambda t, phase, kept: snapshots.append(
+                    (phase, graph(g, kept))
+                ),
+            )
+        self.assertIn("baseline", [name for name, _ in snapshots])
+        self.assertTrue(
+            all(nx.is_connected(s) and nx.is_planar(s) for _, s in snapshots)
+        )
+        self.assertEqual(meta["lower_bound"], h.size())
+
+    def test_reserve_bounds(self):
+        from src.planargraf.core import validation_reserve
+
+        self.assertEqual(
+            [round(validation_reserve(n), 6) for n in (50, 250, 500, 1000)],
+            [0.012, 0.030, 0.060, 0.060],
+        )
+        for value in (-1, float("nan")):
+            with self.assertRaises(ValueError):
+                multistart_ldt(nx.path_graph(3), 0, reserve=value)

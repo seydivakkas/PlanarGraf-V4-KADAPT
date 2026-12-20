@@ -1,14 +1,20 @@
 """Paired R15.02 experiment and independent replay of saved edge lists."""
 
-import itertools, json, math, platform, random, sys, time
+import itertools
+import json
+import math
+import platform
+import random
+import sys
+import time
 from pathlib import Path
 from statistics import mean
+
 import networkx as nx
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from arastirma import delta, ldt
 from benchmarks.academic_benchmark import canonical, datasets, digest
-from arastirma import ldt, delta
 from kadapt_v3_core import POLICIES, solve
 
 MODES = ("ldt", "delta", *POLICIES)
@@ -45,16 +51,17 @@ def measure(g, mode, seed, ms):
         h, info = fn(
             graph, deadline, 100, **({"seed": seed} if mode == "delta" else {})
         )
-        meta = dict(
-            counts={mode: info["planarity_calls"]}, iterations=info["iterations"]
-        )
+        meta = {
+            "counts": {mode: info["planarity_calls"]},
+            "iterations": info["iterations"],
+        }
     elapsed = (time.monotonic() - start) * 1000
     return dict(
         ms=elapsed,
         nodes=sorted(h),
         edges=sorted(sorted(e) for e in h.edges),
         kept=len(h.edges),
-        **meta
+        **meta,
     )
 
 
@@ -121,7 +128,7 @@ if __name__ == "__main__":
                             seed=seed,
                             budget=ms,
                             mode=mode,
-                            **measure(g, mode, seed, ms)
+                            **measure(g, mode, seed, ms),
                         )
                         print(json.dumps(row, allow_nan=False), file=out, flush=True)
     audit(path)

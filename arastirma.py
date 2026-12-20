@@ -9,8 +9,8 @@ import time
 import networkx as nx
 
 from algoritma import geometrik_kontrol, kenar
+from src.planargraf.core import bridges, tamamla
 from src.planargraf.core import ldt as ldt
-from src.planargraf.core import tamamla
 
 
 def delta(g, deadline, limit, seed=42, planarity_check=None):
@@ -59,6 +59,7 @@ def delta(g, deadline, limit, seed=42, planarity_check=None):
             best = h
         if not es or best.number_of_edges() == len(es):
             break
+    best.add_edges_from(bridges(g, best.edges, es))
     raw = best.number_of_edges()
     tamamla(g, best, deadline, check)
     if not check(best)[0]:

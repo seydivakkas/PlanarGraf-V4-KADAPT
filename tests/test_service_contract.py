@@ -14,7 +14,7 @@ import numpy as np
 import sunucu
 from algoritma import analiz, duzlem_konum, ornek
 from arastirma import balancers
-from kadapt import BlockOracle, optimize
+from kadapt import block_checker, optimize
 from surum import VERSION
 
 
@@ -121,13 +121,22 @@ class ContractTest(unittest.TestCase):
 
     def test_block_mutations(self):
         g = nx.complete_graph(8)
-        oracle = BlockOracle(g)
+        oracle = block_checker(g)
         rng = random.Random(17)
         for i in range(150):
             edges = rng.sample(list(g.edges), i % 29)
-            self.assertEqual(oracle.planar(edges), nx.is_planar(nx.Graph(edges)))
-            self.assertEqual(set(oracle.graph.edges), set(edges))
+            self.assertEqual(oracle(edges), nx.is_planar(nx.Graph(edges)))
+            with patch("kadapt.edge_checker", None):
+                self.assertEqual(block_checker(g)(edges), oracle(edges))
 
     def test_version(self):
         with (Path(__file__).resolve().parents[1] / "pyproject.toml").open("rb") as f:
             self.assertEqual(tomllib.load(f)["project"]["version"], VERSION)
+
+    def test_budget_ms(self):
+        for invalid in (True, 0, 120001, "250", None):
+            self.post(400, budget_ms=invalid)
+        self.post(400, budget=1, budget_ms=250)
+        for mode in ("quick", "greedy", "kadapt", "delta"):
+            self.assertEqual(self.post(200, budget_ms=250, mode=mode)["budget_ms"], 250)
+        self.assertEqual(self.post(200, budget_ms=500, mode="quick")["budget_ms"], 250)

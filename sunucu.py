@@ -383,6 +383,12 @@ class InputError(ValueError):
 def _validate(data: dict) -> nx.Graph:
     if not isinstance(data, dict):
         raise ValueError("JSON nesnesi gerekli.")
+    if "budget_ms" in data and (
+        "budget" in data
+        or type(data["budget_ms"]) is not int
+        or not 1 <= data["budget_ms"] <= 120_000
+    ):
+        raise ValueError("budget_ms tek başına 1–120000 arasında tam sayı olmalıdır.")
     disabled = data.get("disabled", [])
     if not isinstance(disabled, list):
         raise ValueError("disabled bir dizi olmalıdır.")
@@ -470,6 +476,8 @@ def solve(data: dict) -> dict:
     ]
     start = time.monotonic()
     budget = max(1, min(120, int(data.get("budget", 10))))
+    if "budget_ms" in data:
+        budget = data["budget_ms"] / 1000
     if mode in ("quick", "kadapt", "custom_hybrid", "ldt", "delta", "delta_ilp"):
         planar = nx.check_planarity(g)[0]
         r = {
@@ -603,6 +611,8 @@ def solve(data: dict) -> dict:
     ):
         status = "Optimum: tüm kenarlar korundu"
         bound = g.number_of_edges()
+    if nx.number_connected_components(h) != nx.number_connected_components(g):
+        raise RuntimeError("Çözüm bağlantı bileşenlerini değiştirdi.")
     # Reconstruct a certificate-backed deletion trace for the actual selected solution.
     final = {kenar(*e) for e in h.edges}
     work = g.copy()
@@ -706,6 +716,7 @@ def solve(data: dict) -> dict:
         **r,
         "trace_truncated": trace_truncated,
         "budget_exceeded": time.monotonic() > start + budget,
+        "budget_ms": round(budget * 1000),
         "app_version": VERSION,
         "steps": steps,
         "restored": [],
@@ -772,6 +783,8 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path in (
             "/web/app.mjs",
             "/web/api.mjs",
+            "/web/experiments.mjs",
+            "/web/research.mjs",
             "/web/graph.mjs",
             "/web/style.css",
         ):

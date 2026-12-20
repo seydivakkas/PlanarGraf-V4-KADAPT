@@ -393,7 +393,7 @@
                   </details>
                 </div>
                 <div>
-                  <label>Zaman bütçesi <span id="budgetv">10 sn</span></label
+                  <label>Araştırma bütçesi <span id="budgetv">10 sn</span></label
                   ><input
                     id="budget"
                     type="range"
@@ -458,9 +458,9 @@
           </div>
           <div class="pbody">
             <div class="muted">
-              Graf ve ayarlar başlangıçta sabitlenir. Her motor aynı nominal
-              süre bütçesiyle, blok önbelleği kapalı çalıştırılır. Toplam süreye
-              doğrulama ve çizim dahildir; eşit gerçek süre garantisi yoktur.
+              Graf ve ayarlar başlangıçta sabitlenir. Her motor için arama hedefi 250 ms’dir.
+              Blok önbelleği ve isteğe bağlı çizim iyileştirmesi kapalıdır.
+              Toplam süre doğrulamayı ve çizimi de içerir. Süre aşımı tabloda gösterilir.
             </div>
             <div style="overflow: auto">
               <table>
@@ -607,7 +607,7 @@
                       <th>Optimizasyon sn</th>
                       <th>Toplam sn</th>
                       <th>Oracle</th>
-                      <th>NetworkX</th>
+                      <th>Düzlemsellik</th>
                     </tr>
                   </thead>
                   <tbody id="labExperiment"></tbody>

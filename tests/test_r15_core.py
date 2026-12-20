@@ -13,9 +13,10 @@ class CoreTests(unittest.TestCase):
         g.add_edge(0, 9)
         g.add_node(40)
         for policy in POLICIES:
-            with self.subTest(policy=policy), patch(
-                "networkx.check_planarity", wraps=nx.check_planarity
-            ) as check:
+            with (
+                self.subTest(policy=policy),
+                patch("networkx.check_planarity", wraps=nx.check_planarity) as check,
+            ):
                 h, meta = solve(nx.freeze(g), time.monotonic() + 5, policy, limit=10)
                 self.assertEqual(sum(meta["counts"].values()), check.call_count)
                 self.assertEqual(meta["counts"]["final"], 1)
@@ -53,6 +54,6 @@ class CoreTests(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 solve(g, 0)
-        for options in [dict(policy="bad"), dict(limit=0)]:
+        for options in [{"policy": "bad"}, {"limit": 0}]:
             with self.assertRaises(ValueError):
                 solve(nx.Graph(), 0, **options)

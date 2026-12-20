@@ -15,7 +15,7 @@ const server=spawn(process.env.PYTHON||'python',['sunucu.py','--no-browser'],{st
       if(i===79)throw Error('Server not ready');
       await new Promise(r=>setTimeout(r,250));
     }
-    browser=await chromium.launch({headless:true});
+    browser=await chromium.launch({headless:true, executablePath:process.env.CHROMIUM_PATH});
     const page=await browser.newPage({acceptDownloads:true});
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.goto('http://127.0.0.1:8765/');
@@ -60,6 +60,14 @@ const server=spawn(process.env.PYTHON||'python',['sunucu.py','--no-browser'],{st
     assert.equal(await page.locator('#labMetrics .metric').count(),0);
     assert.equal(await page.locator('#labExperiment tr').count(),0);
     assert.equal(await page.locator('#labExport').isDisabled(),true);
+    await page.locator('[data-page=compare]').click();
+    await page.locator('#compareRun').click();
+    await page.waitForFunction(()=>!document.querySelector('#compareRun').disabled);
+    assert.equal(await page.locator('#comparison tr').count(),10);
+    assert.equal(await page.locator('#comparison td').count(),60);
+    const comparison=requests.slice(2);
+    assert.equal(comparison.length,10);
+    assert.ok(comparison.every(x=>x.budget_ms===250 && !x.reuse && !x.optimize && !("budget" in x)));
     assert.deepEqual(errors,[]);
     console.log('Research laboratory browser acceptance PASS');
   } finally {if(browser)await browser.close();server.kill();}

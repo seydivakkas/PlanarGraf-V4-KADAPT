@@ -31,7 +31,7 @@
   - **2. Aşama (Dinamik İyileştirme)**: Engel belleği, planarlık önbelleği, artımlı blok yeniden kullanımı, `Batch`, `Exchange`, `Yık/Onar (LNS)`, `LDT+` ve `Yerel ILP` bileşenlerini tek tek açıp kapatma.
   - **3. Aşama (Kesinlik ve Bütçe Paylaşımı)**: İsteğe bağlı Global Blok ILP optimumluk kanıtı ve dinamik Sezgisel/ILP süre payı kaydırıcısı.
   - **Şablonlar, Kayıt ve Karşılaştırma**: Hazır hibrit şablonları, tarayıcıda (`localStorage`) kendi adıyla kaydetme/yükleme, aşama bazlı kazanç dökümü ve diğer 8 standart motorla aynı tabloda soğuk karşılaştırma.
-- **On Çözüm Seçeneği ve Soğuk Karşılaştırma**: Aynı grafı `Hızlı LDT+`, `K-ADAPT V2`, `✦ Özel Hibrit Yöntemim`, `Greedy`, `Yerel Kenar Değişimi`, `LDT+ (ESA 2024)`, `ΔSearch MPS (2026)`, `ΔSearch + ILP`, `Kuratowski + ILP` ve `Hibrit` motorlarında eşit süre bütçesiyle soğuk (cache kapalı) karşılaştırma.
+- **On Çözüm Seçeneği ve Soğuk Karşılaştırma**: Aynı grafı `Hızlı LDT+`, `K-ADAPT V2`, `✦ Özel Hibrit Yöntemim`, `Greedy`, `Yerel Kenar Değişimi`, `LDT+ (ESA 2024)`, `ΔSearch MPS (2026)`, `ΔSearch + ILP`, `Kuratowski + ILP` ve `Hibrit` motorlarında ortak 250 ms arama hedefiyle karşılaştırma. Blok önbelleği ve isteğe bağlı çizim iyileştirmesi kapalıdır. Tablodaki toplam süre son doğrulamayı ve çizimi içerir.
 - **Çizim Optimizasyon Stüdyosu (`arastirma.py`)**: Chrobak–Payne başlangıç yerleşimi üzerine **Pupyrev (GD 2026)** esinli softmax barysentrik `AngleBalancer`, `EdgeBalancer`, `FaceBalancer` ve `Hibrit Balancer` uyarlamaları.
 - **Bağımsız Tam Sayı Geometrik Doğrulama**: Teslim edilen her çizim; düğüm çakışması, düğümün kenar üzerinde kalması ve iki kenarın kesişmesi açısından kesin tam sayı yönelim aritmetiğiyle doğrulanır (**0 kesişim garantisi**). Geçersiz aday çizimler reddedilir.
 
@@ -139,7 +139,10 @@ from time import monotonic
 import networkx as nx
 from planargraf import multistart_ldt
 from planargraf.native import native  # isteğe bağlı
-h, info = multistart_ldt(nx.complete_graph(6), monotonic()+0.25, planarity_check=native)
+
+h, info = multistart_ldt(
+    nx.complete_graph(6), monotonic() + 0.25, planarity_check=native
+)
 ```
 
 ## Ürün ve araştırma sınırı
@@ -147,6 +150,8 @@ h, info = multistart_ldt(nx.complete_graph(6), monotonic()+0.25, planarity_check
 Depo adındaki V4 tarihsel. Uygulama ve paket sürümü 5.0.0, ürünün K-ADAPT motoru V2. R15.02–04 modülleri araştırma deneylerinde kullanılıyor. Bu modüller sunucuya bağlı değil. Ayrı dallardaki sonraki sonuçlar bu ürünün performansı olarak yorumlanamaz.
 
 **Greedy karşılaştırması** — [Ölçümler, sınırlamalar ve gerçek kenar kümeleri](benchmarks/evidence/greedy/README.md). Yedi graf üzerinde üstünlük kanıtlanmadı. Çözüm kalitesi, toplam süre ve medyan süre ayrı raporlanır.
+
+API süre ayarı için saniye cinsinden `budget` veya tam sayı olarak `budget_ms` (1–120000) gönderilebilir. İkisi birlikte reddedilir. Hızlı mod en fazla 250 ms kullanır. Yanıtta gerçek hedef `budget_ms` olarak verilir.
 
 Yerel HTTP hizmeti bir eşzamanlı çözüm ve sekiz bağlantı işçisiyle sınırlıdır. Ardışık karşılaştırmalarda dakika kotası uygulanmaz. Tarayıcı aynı kaynaktan JSON göndermelidir. Origin göndermeyen yerel istemciler kullanılabilir. Hatalı istek 400, kaynak ihlali 403, büyük gövde 413, yanlış içerik tipi 415, meşgul motor 429, iç hata 500 döndürür. Bu kontroller kimlik doğrulama sağlamaz. 60 düğüm ve 200 kenar sınırı korunur.
 
@@ -210,7 +215,7 @@ Süre hedefi yumuşaktır. Devam eden tek bir çözücü çağrısı ve zorunlu 
 
 - **Kapsam**: Yalnızca basit, yönsüz graflar desteklenir; mevcut etkileşimli sürüm **en fazla 60 düğüm ve 200 kenar** ile sınırlandırılmıştır.
 - **NP-Hardlık ve Bütçe**: Minimum kenar silme (Maximum Planar Subgraph) NP-hard bir problemdir. Süre bütçesi yumuşak sınırdır (sertifika çıkarımı, çizim ve raporlama ek süre alabilir); kesinlik öncelikli stratejide dahi süre dolduğunda optimumluk kanıtlanamayabilir.
-- **Keşif Benchmark Notu**: `benchmarks/benchmark_kadapt.csv` içindeki 35 soğuk ölçümde (7 graf × 5 motor, 1 sn bütçe) toplam korunan kenarlar Greedy: 122, K-ADAPT: 121, LDT+: 119, ΔSearch: 119, ΔSearch+ILP: 119 şeklindedir. Bu küçük keşif deneyi istatistiksel üstünlük kanıtı değildir; kapsamlı çok tohumlu benchmark ve ablation çalışmaları geliştirme yol haritasındadır.
+- **Keşif Benchmark Notu**: `benchmarks/benchmark_kadapt.csv` içindeki 35 soğuk ölçümde (7 graf × 5 motor, 1 sn bütçe) toplam korunan kenarlar Greedy: 122, K-ADAPT: 121, LDT+: 119, ΔSearch: 119, ΔSearch+ILP: 119 şeklindedir. Bu küçük keşif deneyi istatistiksel üstünlük kanıtı değildir; yeni 2.160 koşuluk çalışma için [M03 sonuçlarına](benchmarks/M03.md) bakın.
 - **Bağımsız Uyarlamalar**: `LDT+`, `ΔSearch MPS` ve `Balancer` uygulamaları makale yazarlarının resmi kodları değil, bu proje için geliştirilmiş bağımsız uyarlamalardır (ayrıntılar için [docs/ARASTIRMA.md](docs/ARASTIRMA.md)).
 
 ---

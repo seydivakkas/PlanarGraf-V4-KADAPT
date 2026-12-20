@@ -11,6 +11,17 @@ def kenar(u, v):
     return tuple(sorted((u, v)))
 
 
+def bridges(nodes, kept, original):
+    """Join split components using input edges only. Each addition is a bridge."""
+    groups = nx.utils.UnionFind(nodes)
+    for a, b in kept:
+        groups.union(a, b)
+    for a, b in original:
+        if groups[a] != groups[b]:
+            groups.union(a, b)
+            yield a, b
+
+
 def tamamla(g, h, deadline=None, check=nx.check_planarity):
     """Maximality is attempted only while the soft search budget remains."""
     for e in sorted(kenar(*e) for e in g.edges):
@@ -113,13 +124,7 @@ def ldt(g, deadline, limit, planarity_check=None):
             exhausted = time.monotonic() < deadline
             break
     # Phase II: connect components without cycles; preserve all vertices.
-    c = nx.utils.UnionFind(g)
-    for a, b in h.edges:
-        c.union(a, b)
-    for a, b in sorted(kenar(*e) for e in g.edges):
-        if c[a] != c[b]:
-            h.add_edge(a, b)
-            c.union(a, b)
+    h.add_edges_from(bridges(g, h.edges, sorted(kenar(*e) for e in g.edges)))
     raw = h.number_of_edges()
     tamamla(g, h, deadline, check)
     # Mandatory final validation is outside the soft search deadline.
@@ -140,6 +145,11 @@ def ldt(g, deadline, limit, planarity_check=None):
     }
 
 
+def validation_reserve(n):
+    """Soft reserve for label restoration and an independent planarity check."""
+    return max(0.012, min(0.060, n * 0.00012))
+
+
 def multistart_ldt(
     g: nx.Graph,
     deadline: float,
@@ -147,6 +157,7 @@ def multistart_ldt(
     seed: int = 42,
     *,
     planarity_check=None,
+    reserve=None,
 ) -> tuple[nx.Graph, dict]:
     """Keep the first spanning forest and every improved completed start."""
     if g.is_directed() or g.is_multigraph() or nx.number_of_selfloops(g):
@@ -157,7 +168,11 @@ def multistart_ldt(
     upper = min(g.size(), 3 * len(g) - 6) if len(g) >= 3 else g.size()
     starts = calls = 0
     rng = random.Random(seed)
-    end = deadline - 0.012
+    if reserve is None:
+        reserve = validation_reserve(len(g))
+    if not 0 <= reserve < float("inf"):
+        raise ValueError("Geçersiz doğrulama süresi")
+    end = deadline - reserve
     while time.monotonic() < end and best.size() < upper:
         perm = labels.copy()
         if starts:
