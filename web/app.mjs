@@ -601,9 +601,9 @@ function requestSnapshot(mode, cold = false) {
       $("reuse").checked &&
       ["kadapt", "custom_hybrid"].includes(mode),
     seed: +$("seed").value,
-    disabled: [
+    disabled: mode === "kadapt" ? [
       ...document.querySelectorAll("[data-disable]:not(:checked)"),
-    ].map((el) => el.dataset.disable),
+    ].map((el) => el.dataset.disable) : [],
     budget: +$("budget").value,
     iterations: +$("iterations").value,
     optimize: $("optimize").checked,

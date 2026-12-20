@@ -94,3 +94,42 @@ class ConnectivityTest(unittest.TestCase):
         for value in (-1, float("nan")):
             with self.assertRaises(ValueError):
                 multistart_ldt(nx.path_graph(3), 0, reserve=value)
+
+    def test_planar_input_cannot_regress_to_a_forest(self):
+        g = nx.relabel_nodes(nx.wheel_graph(30), str)
+        for mode in ("quick", "ldt", "delta", "delta_ilp"):
+            with self.subTest(mode=mode):
+                r = sunucu.solve(
+                    {
+                        "nodes": list(g),
+                        "edges": list(g.edges),
+                        "budget_ms": 1,
+                        "mode": mode,
+                    }
+                )
+                self.assertEqual(r["removed"], [])
+                self.assertEqual(r["bound"], 58)
+                self.assertTrue(r["geometry_verified"])
+
+    def test_clean_quick_process_does_not_load_v2(self):
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                """
+import sys
+import sunucu
+import networkx as nx
+g = nx.complete_graph(list("abcde"))
+out = sunucu.solve({"nodes":list(g),"edges":list(g.edges),"mode":"quick"})
+assert len(out["final_edges"]) == 9
+assert not {"kadapt","engel_ilp","hitting_set","scipy"} & set(sys.modules)
+""",
+            ],
+            cwd=Path(__file__).resolve().parents[1],
+            check=True,
+        )

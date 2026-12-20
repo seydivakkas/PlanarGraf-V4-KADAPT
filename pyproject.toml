@@ -3,7 +3,7 @@ name = "planargraf-kadapt"
 version = "5.0.0"
 description = "PlanarGraf V5 — K-ADAPT: Dinamik Graf Düzlemselleştirme ve Kuratowski Analiz Laboratuvarı"
 readme = "README.md"
-license = { file = "LICENSE" }
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 authors = [
     { name = "Seydi Eryılmaz", email = "seydivakkaseryilmaz@gmail.com" },
@@ -19,7 +19,6 @@ keywords = [
 ]
 dependencies = [
     "networkx>=3.2,<4",
-
 ]
 
 [project.optional-dependencies]
@@ -43,7 +42,7 @@ include = ["*.py", "*.pyi", "pyproject.toml"]
 select = ["E4","E7","E9","F","I","UP","B006","B007","B008","B011","B015","B018","B904","B905","C4","SIM102","SIM108","SIM110","SIM115"]
 
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]

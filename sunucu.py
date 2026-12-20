@@ -21,8 +21,6 @@ from algoritma import (
     sertifika_coz,
 )
 from arastirma import balancers, delta, ldt
-from kadapt import optimize as kadapt_optimize
-from kadapt import validate_disabled
 from src.planargraf import multistart_ldt
 from surum import VERSION
 
@@ -49,6 +47,13 @@ CUSTOM_REFINE_OPS = (
     "guided_delta",
     "multi_exchange",
 )
+
+
+def kadapt_optimize(*args, **kwargs):
+    """Load experimental operators only for the research engines."""
+    from kadapt import optimize
+
+    return optimize(*args, **kwargs)
 
 
 def _local_exchange(g, start_graph, deadline, iterations, seed):
@@ -392,7 +397,10 @@ def _validate(data: dict) -> nx.Graph:
     disabled = data.get("disabled", [])
     if not isinstance(disabled, list):
         raise ValueError("disabled bir dizi olmalıdır.")
-    validate_disabled(disabled)
+    if disabled:
+        from kadapt import validate_disabled
+
+        validate_disabled(disabled)
     cfg = data.get("custom_hybrid", {})
     if not isinstance(cfg, dict):
         raise ValueError("custom_hybrid nesne olmalıdır.")
@@ -496,11 +504,23 @@ def solve(data: dict) -> dict:
     status = "Geçerli sezgisel çözüm"
     bound = None
     rounds = 0
-    rng = random.Random(42)
+    seed = data.get("seed", 42)
+    rng = random.Random(seed)
     research = {}
     drawing = {}
     if mode == "quick":
         budget = min(budget, 0.25)
+    if mode in ("quick", "ldt", "delta", "delta_ilp") and r["planar_initial"]:
+        # A proof of feasibility for the full input dominates every partial start.
+        h = g.copy()
+        research = {
+            "algorithm": "Planar input",
+            "iterations": 0,
+            "planarity_calls": 1,
+            "oracle": "networkx",
+            "budget_exceeded": time.monotonic() > start + budget,
+        }
+    elif mode == "quick":
         h, research = multistart_ldt(
             g,
             start + budget,
@@ -517,7 +537,7 @@ def solve(data: dict) -> dict:
             start,
             budget,
             max(0, min(1000, int(data.get("iterations", 100)))),
-            data.get("custom_hybrid"),
+            {"seed": seed, **data.get("custom_hybrid", {})},
             reuse_default=bool(data.get("reuse", True)),
         )
     if mode == "kadapt":
@@ -541,11 +561,13 @@ def solve(data: dict) -> dict:
             if research["optimal"]
             else "Geçerli çözüm; optimumluk kanıtlanmadı"
         )
-    if mode in ("ldt", "delta", "delta_ilp"):
+    if mode in ("ldt", "delta", "delta_ilp") and not r["planar_initial"]:
         deadline = start + budget * (0.4 if mode == "delta_ilp" else 1)
         limit = max(1, min(1000, int(data.get("iterations", 100))))
         h, research = (
-            ldt(g, deadline, limit) if mode == "ldt" else delta(g, deadline, limit)
+            ldt(g, deadline, limit)
+            if mode == "ldt"
+            else delta(g, deadline, limit, seed=seed)
         )
         rounds = research["iterations"]
         status = "Geçerli araştırma sezgiseli"
@@ -553,7 +575,7 @@ def solve(data: dict) -> dict:
             raise RuntimeError("Araştırma motoru geçersiz graf üretti")
     if mode in ("local", "hybrid"):
         h, rounds = _local_exchange(
-            g, h, start + budget, data.get("iterations", 100), 42
+            g, h, start + budget, data.get("iterations", 100), seed
         )
     if mode in ("exact", "hybrid", "delta_ilp") and not r["planar_initial"]:
         import numpy as np
