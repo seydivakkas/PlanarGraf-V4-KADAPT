@@ -1,8 +1,10 @@
-from unittest.mock import patch
 import unittest
 from time import monotonic_ns
+from unittest.mock import patch
+
 import networkx as nx
-from kadapt_v3_face import refine, solve_face, edges
+
+from kadapt_v3_face import edges, refine, solve_face
 
 
 class FaceTests(unittest.TestCase):

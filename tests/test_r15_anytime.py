@@ -3,8 +3,9 @@ from threading import Event
 from unittest.mock import patch
 
 import networkx as nx
-from kadapt_v3_anytime import solve_anytime, edges, POLICIES
+
 from benchmarks.r15_anytime import at
+from kadapt_v3_anytime import POLICIES, edges, solve_anytime
 
 
 class AnytimeTests(unittest.TestCase):
@@ -73,7 +74,7 @@ class AnytimeTests(unittest.TestCase):
         h, t = solve_anytime(g, 2 * 10**9)
         self.assertEqual({s.phase for s in t}, {"forest", "ldt_first", "delta_first"})
         self.assertEqual(set(h), set(g))
-        for a, b in zip(t, t[1:]):
+        for a, b in zip(t, t[1:], strict=False):
             self.assertLess(len(a.edges), len(b.edges))
             self.assertLessEqual(a.ns, b.ns)
             self.assertIn((0, 8), b.edges)
@@ -81,7 +82,7 @@ class AnytimeTests(unittest.TestCase):
             self.assertTrue(nx.check_planarity(nx.Graph(list(b.edges)))[0])
 
     def test_boundary(self):
-        trace = [dict(ns=100, edges=[1]), dict(ns=101, edges=[1, 2])]
+        trace = [{"ns": 100, "edges": [1]}, {"ns": 101, "edges": [1, 2]}]
         self.assertIsNone(at(trace, 99))
         self.assertEqual(at(trace, 100), 1)
         self.assertEqual(at(trace, 101), 2)

@@ -1,13 +1,15 @@
 """Run with the archived R15.03 JSONL as first argument."""
 
-import json, sys
+import json
+import sys
 from pathlib import Path
 from time import monotonic_ns
+
 import networkx as nx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from benchmarks.r15_core import graphs, digest
-from kadapt_v3_face import solve_face, refine, edges
+from benchmarks.r15_core import digest, graphs
+from kadapt_v3_face import edges, refine, solve_face
 
 
 def run(path, out):
@@ -41,7 +43,7 @@ def run(path, out):
                     or not s.edges <= edges(g)
                 ):
                     raise ValueError("Bad swap")
-                moves.append(dict(ns=s.ns, edges=sorted(s.edges)))
+                moves.append({"ns": s.ns, "edges": sorted(s.edges)})
                 prev = s.edges
             if (
                 edges(h) != prev

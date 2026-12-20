@@ -17,7 +17,7 @@ def proposals(embedding, missing, stop):
         if (u, v) in marked:
             continue
         walk = embedding.traverse_face(u, v, marked)
-        for arc in zip(walk, walk[1:] + walk[:1]):
+        for arc in zip(walk, walk[1:] + walk[:1], strict=False):
             side[arc] = len(faces)
         faces.append(set(walk))
     for u, v in sorted(side):
@@ -40,9 +40,9 @@ def proposals(embedding, missing, stop):
 
 def refine(g, h, start, deadline, *, cap=32, cancelled=lambda: False, observer=None):
     """Trusted R15.03 incumbent. Global cap includes initial embedding and failed tests."""
-    if type(cap) != int or cap < 0:
+    if type(cap) is not int or cap < 0:
         raise ValueError("Invalid oracle budget")
-    stats = dict(calls=0, rejected=0, accepted=0)
+    stats = {"calls": 0, "rejected": 0, "accepted": 0}
     trace = []
 
     def stop():
@@ -97,7 +97,7 @@ def solve_face(
     policy="block_adaptive",
     cap=32,
     observer=None,
-    cancelled=lambda: False
+    cancelled=lambda: False,
 ):
     """Use only remaining wall time. No reserved slice or secondary solver."""
     start = monotonic_ns()

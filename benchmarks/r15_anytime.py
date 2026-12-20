@@ -2,17 +2,17 @@
 
 import itertools
 import json
-from pathlib import Path
 import random
 import sys
+from pathlib import Path
 from time import monotonic_ns
 
 import networkx as nx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from benchmarks.r15_core import graphs, BUDGETS, SEEDS, digest
 from arastirma import delta
-from kadapt_v3_anytime import POLICIES, solve_anytime, edges
+from benchmarks.r15_core import BUDGETS, SEEDS, digest, graphs
+from kadapt_v3_anytime import POLICIES, edges, solve_anytime
 
 
 def measure(g, seed, ms, mode):
@@ -30,11 +30,13 @@ def measure(g, seed, ms, mode):
     elapsed = monotonic_ns() - start
     if set(h) != set(g):
         raise ValueError("Missing vertices")
-    return dict(
-        elapsed=elapsed,
-        edges=sorted(edges(h)),
-        history=[dict(ns=t, phase=s.phase, edges=sorted(s.edges)) for t, s in history],
-    )
+    return {
+        "elapsed": elapsed,
+        "edges": sorted(edges(h)),
+        "history": [
+            {"ns": t, "phase": s.phase, "edges": sorted(s.edges)} for t, s in history
+        ],
+    }
 
 
 def run(path):
@@ -42,15 +44,15 @@ def run(path):
     with path.open("x") as out:
         for family, name, g in graphs():
             for seed, ms in itertools.product(SEEDS, BUDGETS):
-                row = dict(
-                    name=name,
-                    family=family,
-                    sha=digest(g),
-                    nodes=sorted(g),
-                    seed=seed,
-                    ms=ms,
-                    runs={},
-                )
+                row = {
+                    "name": name,
+                    "family": family,
+                    "sha": digest(g),
+                    "nodes": sorted(g),
+                    "seed": seed,
+                    "ms": ms,
+                    "runs": {},
+                }
                 for mode in rng.sample(("delta", *POLICIES), 4):
                     row["runs"][mode] = measure(g, seed, ms, mode)
                 print(json.dumps(row, separators=(",", ":")), file=out, flush=True)
@@ -81,12 +83,12 @@ def audit(path, extra=None):
         source = edges(g)
         for mode, v in r["runs"].items():
             history = v["history"]
-            if type(v["elapsed"]) != int or v["elapsed"] <= 0:
+            if type(v["elapsed"]) is not int or v["elapsed"] <= 0:
                 raise ValueError("Invalid time")
             if mode == "delta":
                 if history:
                     raise ValueError("Unexpected baseline trace")
-                history = [dict(ns=v["elapsed"], edges=v["edges"])]
+                history = [{"ns": v["elapsed"], "edges": v["edges"]}]
             elif (
                 not history
                 or history[0]["phase"] != "forest"
@@ -100,7 +102,7 @@ def audit(path, extra=None):
                 h.add_nodes_from(g)
                 h.add_edges_from(s["edges"])
                 if not (
-                    type(s["ns"]) == int
+                    type(s["ns"]) is int
                     and 0 <= s["ns"] <= v["elapsed"]
                     and last <= s["ns"]
                     and kept < len(h.edges) == len(s["edges"])

@@ -1,0 +1,36 @@
+﻿graph,mode,n,m,kept,removed,upper,seconds,geometry_verified,budget_seconds
+K5,greedy,5,10,9,1,,0.0096,True,1
+K5,ldt,5,10,9,1,,0.0095,True,1
+K5,delta,5,10,9,1,,0.0119,True,1
+K5,delta_ilp,5,10,9,1,9,0.3792,True,1
+K5,kadapt,5,10,9,1,9,0.0074,True,1
+"K3,3",greedy,6,9,8,1,,0.0063,True,1
+"K3,3",ldt,6,9,8,1,,0.0068,True,1
+"K3,3",delta,6,9,8,1,,0.0081,True,1
+"K3,3",delta_ilp,6,9,8,1,8,0.0131,True,1
+"K3,3",kadapt,6,9,8,1,8,0.0061,True,1
+K6,greedy,6,15,12,3,,0.051,True,1
+K6,ldt,6,15,12,3,,0.0221,True,1
+K6,delta,6,15,12,3,,0.0241,True,1
+K6,delta_ilp,6,15,12,3,12,0.1705,True,1
+K6,kadapt,6,15,12,3,12,0.0236,True,1
+"K5 + K3,3",greedy,11,19,17,2,,0.0381,True,1
+"K5 + K3,3",ldt,11,19,17,2,,0.0299,True,1
+"K5 + K3,3",delta,11,19,17,2,,0.0265,True,1
+"K5 + K3,3",delta_ilp,11,19,17,2,17,0.0428,True,1
+"K5 + K3,3",kadapt,11,19,17,2,17,0.0189,True,1
+ER12-0,greedy,12,26,25,1,,0.0223,True,1
+ER12-0,ldt,12,26,25,1,,0.0252,True,1
+ER12-0,delta,12,26,25,1,,0.0262,True,1
+ER12-0,delta_ilp,12,26,25,1,25,0.0874,True,1
+ER12-0,kadapt,12,26,25,1,25,0.0555,True,1
+ER12-1,greedy,12,36,27,9,,0.2858,True,1
+ER12-1,ldt,12,36,25,11,,0.2665,True,1
+ER12-1,delta,12,36,25,11,,0.2346,True,1
+ER12-1,delta_ilp,12,36,25,11,33,1.157,True,1
+ER12-1,kadapt,12,36,27,9,30,0.6113,True,1
+ER12-2,greedy,12,28,24,4,,0.0851,True,1
+ER12-2,ldt,12,28,23,5,,0.1418,True,1
+ER12-2,delta,12,28,23,5,,0.1443,True,1
+ER12-2,delta_ilp,12,28,23,5,25,1.0401,True,1
+ER12-2,kadapt,12,28,25,3,25,0.2103,True,1

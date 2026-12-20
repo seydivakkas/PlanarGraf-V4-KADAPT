@@ -116,7 +116,7 @@ def solve_anytime(
     seed=0,
     limit=100,
     cancelled=lambda: False,
-    observer=None
+    observer=None,
 ):
     """Return (graph, tuple of snapshots). Observer may return False to stop.
 
@@ -126,9 +126,9 @@ def solve_anytime(
     start = monotonic_ns()
     if (
         policy not in POLICIES
-        or type(limit) != int
+        or type(limit) is not int
         or limit <= 0
-        or type(budget_ns) != int
+        or type(budget_ns) is not int
         or budget_ns < 0
     ):
         raise ValueError("Invalid policy, limit or budget")

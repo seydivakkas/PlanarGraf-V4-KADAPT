@@ -30,8 +30,8 @@
   - **1. Aşama (Başlangıç Motoru)**: `ΔSearch MPS`, `LDT+`, `K-ADAPT Hızlı`, `Greedy` veya `Yerel Kenar Değişimi` seçimi.
   - **2. Aşama (Dinamik İyileştirme)**: Engel belleği, planarlık önbelleği, artımlı blok yeniden kullanımı, `Batch`, `Exchange`, `Yık/Onar (LNS)`, `LDT+` ve `Yerel ILP` bileşenlerini tek tek açıp kapatma.
   - **3. Aşama (Kesinlik ve Bütçe Paylaşımı)**: İsteğe bağlı Global Blok ILP optimumluk kanıtı ve dinamik Sezgisel/ILP süre payı kaydırıcısı.
-  - **Şablonlar, Kayıt ve Karşılaştırma**: Hazır hibrit şablonları, tarayıcıda (`localStorage`) kendi adıyla kaydetme/yükleme, aşama bazlı kazanç dökümü ve diğer 8 standart motorla aynı tabloda soğuk karşılaştırma.
-- **Dokuz Gerçek Çözüm Motoru ve Soğuk Karşılaştırma**: Aynı grafı `K-ADAPT V2`, `✦ Özel Hibrit Yöntemim`, `Greedy`, `Yerel Kenar Değişimi`, `LDT+ (ESA 2024)`, `ΔSearch MPS (2026)`, `ΔSearch + ILP`, `Kuratowski + ILP` ve `Hibrit` motorlarında eşit süre bütçesiyle soğuk (cache kapalı) karşılaştırma.
+  - **Şablonlar, Kayıt ve Karşılaştırma**: Hazır hibrit şablonları, tarayıcıda (`localStorage`) kendi adıyla kaydetme/yükleme, aşama bazlı kazanç dökümü ve diğer 9 motorla aynı tabloda soğuk karşılaştırma.
+- **On Çözüm Seçeneği ve Soğuk Karşılaştırma**: Aynı grafı `Hızlı LDT+`, `K-ADAPT V2`, `✦ Özel Hibrit Yöntemim`, `Greedy`, `Yerel Kenar Değişimi`, `LDT+ (ESA 2024)`, `ΔSearch MPS (2026)`, `ΔSearch + ILP`, `Kuratowski + ILP` ve `Hibrit` motorlarında ortak 250 ms arama hedefiyle karşılaştırma. Blok önbelleği ve isteğe bağlı çizim iyileştirmesi kapalıdır. Tablodaki toplam süre son doğrulamayı ve çizimi içerir.
 - **Çizim Optimizasyon Stüdyosu (`arastirma.py`)**: Chrobak–Payne başlangıç yerleşimi üzerine **Pupyrev (GD 2026)** esinli softmax barysentrik `AngleBalancer`, `EdgeBalancer`, `FaceBalancer` ve `Hibrit Balancer` uyarlamaları.
 - **Bağımsız Tam Sayı Geometrik Doğrulama**: Teslim edilen her çizim; düğüm çakışması, düğümün kenar üzerinde kalması ve iki kenarın kesişmesi açısından kesin tam sayı yönelim aritmetiğiyle doğrulanır (**0 kesişim garantisi**). Geçersiz aday çizimler reddedilir.
 
@@ -119,11 +119,43 @@ python -m unittest tests.test_motor tests.test_arastirma -v
 # Tüm testleri tek komutta çalıştırma
 python -m unittest discover -s tests -v
 
-# Keşif amaçlı eşleştirilmiş benchmark (benchmarks/benchmark_kadapt.csv üretir)
+# Keşif amaçlı eşleştirilmiş benchmark (yeni benchmark_kadapt_run.csv üretir)
 python benchmarks/benchmark_kadapt.py
+
+# Greedy ve K-ADAPT, 7 graf × 5 eşleştirilmiş tekrar. Yeni çıktı yolu kullanın.
+python benchmarks/paired_greedy.py yeni_olcum.csv
 ```
 
 ---
+
+## Hızlı çekirdek ve araştırma yolu
+
+**Varsayılan arayüz seçimi çok başlangıçlı LDT+.** [M03 kararı ve ölçüm yöntemi](benchmarks/M03.md). API çağrısında `"mode": "quick"` kullanın. Bu seçimde süre hedefi 250 ms, son doğrulama NetworkX üzerindedir. Araştırma laboratuvarı ve `kadapt` seçimi tam V2'yi kullanır. Modu olmayan eski API istemcilerinde Greedy korunur. Hızlı modda silme listesi sertifikasız gösterilir.
+
+Yalnız çekirdek için `python -m pip install .`, Rustworkx desteği için `python -m pip install ".[native]"` kullanın. Uygulama, Windows ve araştırma testleri için requirements.txt gereklidir. Kurulu paketten örnek kullanım aşağıdadır.
+
+```python
+from time import monotonic
+import networkx as nx
+from planargraf import multistart_ldt
+from planargraf.native import native  # isteğe bağlı
+
+h, info = multistart_ldt(
+    nx.complete_graph(6), monotonic() + 0.25, planarity_check=native
+)
+```
+
+## Ürün ve araştırma sınırı
+
+Depo adındaki V4 tarihsel. Uygulama ve paket sürümü 5.0.0, ürünün K-ADAPT motoru V2. R15.02–04 modülleri araştırma deneylerinde kullanılıyor. Bu modüller sunucuya bağlı değil. Ayrı dallardaki sonraki sonuçlar bu ürünün performansı olarak yorumlanamaz.
+
+**Greedy karşılaştırması** — [Ölçümler, sınırlamalar ve gerçek kenar kümeleri](benchmarks/evidence/greedy/README.md). Yedi graf üzerinde üstünlük kanıtlanmadı. Çözüm kalitesi, toplam süre ve medyan süre ayrı raporlanır.
+
+API süre ayarı için saniye cinsinden `budget` veya tam sayı olarak `budget_ms` (1–120000) gönderilebilir. İkisi birlikte reddedilir. Hızlı mod en fazla 250 ms kullanır. Yanıtta gerçek hedef `budget_ms` olarak verilir.
+
+Yerel HTTP hizmeti bir eşzamanlı çözüm ve sekiz bağlantı işçisiyle sınırlıdır. Ardışık karşılaştırmalarda dakika kotası uygulanmaz. Tarayıcı aynı kaynaktan JSON göndermelidir. Origin göndermeyen yerel istemciler kullanılabilir. Hatalı istek 400, kaynak ihlali 403, büyük gövde 413, yanlış içerik tipi 415, meşgul motor 429, iç hata 500 döndürür. Bu kontroller kimlik doğrulama sağlamaz. 60 düğüm ve 200 kenar sınırı korunur.
+
+Süre hedefi yumuşaktır. Devam eden tek bir çözücü çağrısı ve zorunlu son doğrulama sınırı aşabilir. `budget_exceeded` çözüm süresini, `trace_truncated` sertifika üretiminin süre nedeniyle kesildiğini bildirir. Eksik adımlarda sertifika alanı boş kalır. Geometri denetimi her zaman yapılır.
 
 ## Proje Yapısı
 
@@ -135,6 +167,8 @@ python benchmarks/benchmark_kadapt.py
 │   └── PULL_REQUEST_TEMPLATE.md      # PR doğrulama kontrol listesi
 ├── benchmarks/
 │   ├── benchmark_kadapt.py           # Soğuk karşılaştırma benchmark betiği
+│   ├── paired_greedy.py             # Eşleştirilmiş ölçüm
+│   ├── evidence/greedy/              # Ham kenar kümeleri ve yöntem
 │   └── benchmark_kadapt.csv          # 35 gerçek ölçüm sonucu (7 graf × 5 motor)
 ├── docs/
 │   ├── MIMARI.md                     # K-ADAPT V2 teknik mimari ve algoritma ayrıntıları
@@ -149,7 +183,24 @@ python benchmarks/benchmark_kadapt.py
 ├── algoritma.py                      # Graf modeli, Kuratowski çözümü, Chrobak–Payne, geometri kontrolü
 ├── arastirma.py                      # LDT+, ΔSearch MPS ve softmax barysentrik Balancer uyarlamaları
 ├── kadapt.py                         # K-ADAPT V2 blok ayrıştırmalı adaptif hibrit optimizasyon motoru
+├── adaptif_kontrolcu.py               # Kontrol politikaları
+├── artimli_optimizasyon.py           # Blok önbelleği
+├── baslangic_portfoyu.py             # Başlangıç seçimi
+├── blok_butcesi.py                   # Süre tahsisi
+├── coklu_kenar_degisim.py            # Çoklu kenar değişimi
+├── engel_butcesi.py                  # Sertifika çıkarma bütçesi
+├── engel_delta.py                    # Çatışma rehberli arama
+├── engel_hipergrafi.py               # Çatışma kayıtları
+├── engel_ilp.py                      # Bölgesel onarım
+├── hitting_set.py                    # Örtü tabanlı onarım
+├── optimalite.py                     # Sınırların doğrulanması
+├── surum.py                          # Uygulama ve algoritma kimliği
+├── kadapt_v3_core.py                 # R15.02
+├── kadapt_v3_anytime.py              # R15.03
+├── kadapt_v3_face.py                 # R15.04
 ├── sunucu.py                         # Yerel HTTP API ve sunucu (127.0.0.1:8765)
+├── src/planargraf/                   # Bağımsız LDT+ çekirdeği ve Rustworkx seçeneği
+├── web/                              # ES modülleri, API, graf işlemleri ve CSS
 ├── index.html                        # Etkileşimli Türkçe tek sayfa graf laboratuvarı
 ├── baslat.bat                        # Windows hızlı başlatıcı
 ├── requirements.txt                  # Python bağımlılıkları
@@ -164,7 +215,7 @@ python benchmarks/benchmark_kadapt.py
 
 - **Kapsam**: Yalnızca basit, yönsüz graflar desteklenir; mevcut etkileşimli sürüm **en fazla 60 düğüm ve 200 kenar** ile sınırlandırılmıştır.
 - **NP-Hardlık ve Bütçe**: Minimum kenar silme (Maximum Planar Subgraph) NP-hard bir problemdir. Süre bütçesi yumuşak sınırdır (sertifika çıkarımı, çizim ve raporlama ek süre alabilir); kesinlik öncelikli stratejide dahi süre dolduğunda optimumluk kanıtlanamayabilir.
-- **Keşif Benchmark Notu**: `benchmarks/benchmark_kadapt.csv` içindeki 35 soğuk ölçümde (7 graf × 5 motor, 1 sn bütçe) toplam korunan kenarlar Greedy: 122, K-ADAPT: 121, LDT+: 119, ΔSearch: 119, ΔSearch+ILP: 119 şeklindedir. Bu küçük keşif deneyi istatistiksel üstünlük kanıtı değildir; kapsamlı çok tohumlu benchmark ve ablation çalışmaları geliştirme yol haritasındadır.
+- **Keşif Benchmark Notu**: `benchmarks/benchmark_kadapt.csv` içindeki 35 soğuk ölçümde (7 graf × 5 motor, 1 sn bütçe) toplam korunan kenarlar Greedy: 122, K-ADAPT: 121, LDT+: 119, ΔSearch: 119, ΔSearch+ILP: 119 şeklindedir. Bu küçük keşif deneyi istatistiksel üstünlük kanıtı değildir; yeni 2.160 koşuluk çalışma için [M03 sonuçlarına](benchmarks/M03.md) bakın.
 - **Bağımsız Uyarlamalar**: `LDT+`, `ΔSearch MPS` ve `Balancer` uygulamaları makale yazarlarının resmi kodları değil, bu proje için geliştirilmiş bağımsız uyarlamalardır (ayrıntılar için [docs/ARASTIRMA.md](docs/ARASTIRMA.md)).
 
 ---
@@ -220,7 +271,7 @@ K-ADAPT, düzlemsel olmayan her blokta kalan yumuşak arama bütçesinin en çok
 
 ### R08 — Adaptive Operator Controller
 
-`adaptif_kontrolcu.py` blok başına operatörleri keşif ve maliyet duyarlı UCB benzeri seçim ile yönetir. Ödül, doğrulanmış kenar kazanımı + 0.75 × üst sınır iyileşmesi + 0.08 × en çok 5 yeni sertifika katkısını; süre, oracle isteği, üst seviye NetworkX çağrısı ve MILP maliyetiyle normalize eder. UCB terimi keşfi korur; uygun olmayan operatörler atlanır, exact modda global ILP ilk tercih edilir. Süre payı gözlemlere ve durgunluğa göre değişir; tüm adaptif operatörler aynı blok deadline'ı içindeki kendi yumuşak süre dilimini kullanır. Zorunlu doğrulama, başlatılmış solver/oracle çağrısı ve başlangıç/tamamlama aşamaları sert süre garantisi vermez. API `controller`, `operators` ve `trace` alanları karar gerekçelerini, bütçe, maliyet ve ödül bileşenlerini raporlar. Katsayılar deneysel varsayılanlardır; istatistiksel optimum politika veya performans üstünlüğü iddia edilmez.
+`adaptif_kontrolcu.py` blok başına operatörleri keşif ve maliyet duyarlı UCB benzeri seçim ile yönetir. Ödül, doğrulanmış kenar kazanımı + 0.75 × üst sınır iyileşmesi + 0.08 × en çok 5 yeni sertifika katkısını; süre, oracle isteği, üst seviye düzlemsellik kontrolü ve MILP maliyetiyle normalize eder. UCB terimi keşfi korur; uygun olmayan operatörler atlanır, exact modda global ILP ilk tercih edilir. Süre payı gözlemlere ve durgunluğa göre değişir; tüm adaptif operatörler aynı blok deadline'ı içindeki kendi yumuşak süre dilimini kullanır. Zorunlu doğrulama, başlatılmış solver/oracle çağrısı ve başlangıç/tamamlama aşamaları sert süre garantisi vermez. API `controller`, `operators` ve `trace` alanları karar gerekçelerini, bütçe, maliyet ve ödül bileşenlerini raporlar. Katsayılar deneysel varsayılanlardır; istatistiksel optimum politika veya performans üstünlüğü iddia edilmez.
 
 
 ### R09 — Global Optimality Engine
@@ -243,31 +294,28 @@ Yeni Araştırma laboratuvarı ekranı gerçek K-ADAPT/özel hibrit yanıtından
 Uygulama sürümü 5.0.0, araştırma algoritması K-ADAPT V2 olarak adlandırılır. `surum.py` API ve paketleme sürüm kaynağıdır. R01–R12 algoritmik katmanları korunur; kısa bütçede hızlı başlangıç portföyü pahalı karşı örnek çıkarımından önce çalışır. LDT ve Delta başlangıç istekleri boolean planarlık kontrolü kullanır; sonraki arama sertifika öğrenmeye devam eder. Bu değişikliğin kalite/hız etkisi yeni deneylerle ölçülmelidir. [V5 sürüm kabul protokolü](docs/R13_RELEASE.md) ve [benchmark protokolü](docs/R12_BENCHMARK.md). V5 henüz yayımlanmadı; PR üzerinde EXE ve taşınabilir paket yalnız CI artifact olarak hazırlanır. Tam benchmark ve karşılaştırmalı bilimsel sonuçlar yayın öncesi ayrı değerlendirilmelidir.
 
 
-### R14.02 — Complexity-aware block budget
+### R14.02 — Karmaşıklığa duyarlı blok bütçesi
 
 `blok_butcesi.py` varsayılan `weighted` politikada basit grafın küçük düzlemsel bloklarını doğrudan, diğer blokları boolean planarlık kontrolüyle ön sınıflandırır. Düzlemsel ve birebir önbellekte optimum bloklar sıfır arama ağırlığı alır. Kalan bloklar kenar sayısı + iki kat Euler fazlası ile ağırlıklandırılır; kullanılmayan süre sonraki bloklara kalır. Ön sınıflandırma ve son doğrulama bütçeye dahildir, süre garantisi yumuşaktır. `optimize(..., block_budget='equal')` ve K-ADAPT API alanı `block_budget` eski eşit dağıtımı korur. Özel hibrit aşamaları varsayılan ağırlıklı politikayı kullanır. API/arayüz blok bazlı ayrılan/gerçek süreyi gösterir. Ayrı `benchmarks/block_budget_benchmark.py` aynı kaynak kodda, aynı graf/seed/bütçe ile iki politikayı kıyaslar. Ağırlık formülü deneysel; sertifika çıkarımı R14.03'e bırakılmıştır. [R14.02 protokolü](docs/R14_02_BLOCK_BUDGET.md).
 
 
-### R14.03 — Budget-aware witness extraction
+### R14.03 — Sertifika çıkarma bütçesi
 
-`engel_butcesi.py` limits certificate extraction to 25% of each block's original search allocation and the current stage deadline. A boolean check can reject a candidate without a certificate. Only completed edge-minimal nonplanar subgraphs are passed to the existing certificate validator. Coarse pruning followed by edge-minimality pass checks the clock between actual boolean oracle calls. Partial extraction is discarded. Batch and adaptive LDT use boolean checks in budgeted mode. Missing witnesses stop witness-dependent branches safely; global bounds are unchanged except by valid evidence. `witness_policy='eager'` preserves historical extraction; API accepts the field for K-ADAPT, custom hybrid uses default budgeted. Top-level planarity counters retain their existing meaning; explicit internal boolean calls in budgeted extraction are reported separately as `witness_internal_calls` (eager NetworkX internal calls are not counted). Soft deadlines remain; no claim of exact runtime or speedup. [R14.03 protocol](docs/R14_03_WITNESS_BUDGET.md).
+`engel_butcesi.py` sertifika aramasına blok süresinin en çok %25’ini ayırmayı hedefler. Tamamlanmamış sertifikalar atılır. Basit düzlemsellik kontrolleri adayları tek başına eleyebilir. `witness_policy='eager'` eski yöntemi korur. Bütçeli çıkarım içindeki ek çağrılar `witness_internal_calls` ile sayılır. NetworkX’in eager iç çağrıları bu sayıya dahil değildir. [Protokol](docs/R14_03_WITNESS_BUDGET.md)
 
+### R14.04 — Uyarlamalı başlangıç portföyü
 
-### R14.04 — Adaptive baseline portfolio
+`baslangic_portfoyu.py` her blokta yöntem başına en fazla iki çağrı yapar. İlk tercih LDT ve ΔSearch yönündedir. Sonraki paylar geçerli kaliteye, süreye ve blok büyüklüğüne göre belirlenir. Portföy payı %45’tir. Varsayılan `adaptive`, tarihsel karşılaştırmalarda `fixed` kullanılır. API süre, kazanım, ödül ve tahsisi raporlar. [Protokol](docs/R14_04_PORTFOLIO.md)
 
-`baslangic_portfoyu.py` adds block-local exploration and measured exploitation to the initial portfolio; at most two calls per enabled method, no global learned state. Initial prior favors LDT/Delta (diagnostic evidence), then validated candidate quality and marginal gain normalized by elapsed time and block size guide remaining allocation. Total portfolio share remains 45%. `portfolio_policy='fixed'` preserves historical order/equal rolling shares; `adaptive` is the new default. API and report expose allocation, observed reward, gain and cost. Historical block/witness comparisons explicitly pin fixed portfolio. Soft deadlines; heuristic weights not fitted or proven optimal. See [R14.04 protocol](docs/R14_04_PORTFOLIO.md).
+### R14.05 — Bağlama duyarlı kontrolcü
 
+Varsayılan `controller_policy='contextual'` optimumluk açığı, ölçülen maliyet ve üstel ortalamayı kullanır. Katkısız işlemleri geçici olarak durdurur ve ILP süresini izler. `legacy` R08 davranışını korur. Bu seçimler sezgiseldir. Matematiksel sınırları değiştirmez ve kesin süre garantisi sağlamaz. [Protokol](docs/R14_05_CONTROLLER.md)
 
-### R14.05 — Context-aware controller
-
-`controller_policy='contextual'` (default) adds gap-sensitive rewards, observed cost and EMA, short cooldown for repeated zero contributions, stagnation escape and a cumulative soft ILP time allowance. `legacy` preserves R08. No new mathematical bounds, no invalid candidate acceptance, no hard deadline. Prior weights and admission thresholds are exploratory; previous comparisons explicitly pin legacy. See [R14.05](docs/R14_05_CONTROLLER.md).
-
-
-### R14.06 — Performance regression
+### R14.06 — Performans regresyonu
 
 Aynı ortamda gerçek R13 kaynak sürümü, beş kümülatif politika ve LDT/Delta referansları karşılaştırılır. Ayrı enstrümantasyonlu koşular gerçek global feasible incumbent kayıtlarını üretir; bağımsız bütçe noktaları anytime izi olarak sunulmaz. Yeni sentetik test grafı örnekleri geliştirme graflarından ayrı etiketlenir. [Deney protokolü](docs/R14_06_REGRESSION.md).
 
 
-### R14.07 — Frozen full academic benchmark
+### R14.07 — Sabitlenmiş tam akademik karşılaştırma
 
 Ayrı araştırma workflow'u 3.825 orijinal ve 1.020 yeni sentetik test deneyi çalıştırır. Aynı seri ortam, ayrı cohort istatistikleri, bağımsız kenar/planarlık denetimi ve ham kayıtlar; tam rapor yalnız eksiksiz ve geçerli matristen üretilir. [R14.07 protokolü](docs/R14_07_FULL_ACADEMIC.md). Release veya performans üstünlüğü iddiası yoktur.
